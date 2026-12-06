@@ -10,6 +10,8 @@ It works with any sensor whose state is a room name, and uses the sensor's
 ## Features
 
 - One row per person: avatar with a status ring, name, and current room.
+- Horizontal layout: avatars side by side in a row (names and rooms optional),
+  with an option to list only people who are home.
 - Status ring colors for home, away, in another zone and unknown.
 - Away and zone rows show the zone name and when the person got there.
 - Optional confidence line under the room (`92% · sensor`), colored by level.
@@ -59,12 +61,31 @@ grid_options:
   columns: full
 ```
 
+Horizontal row of avatars for the people who are home, tapping through to a
+dashboard view:
+
+```yaml
+type: custom:person-presence-card
+layout: horizontal
+only_home: true
+people:
+  - entity: person.alex
+  - entity: person.sam
+tap_action:
+  action: navigate
+  navigation_path: tracking
+```
+
 ### Options
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `title` | none | Heading shown above the list. |
 | `people` | required | List of people (see below). |
+| `layout` | `vertical` | `vertical` (one row per person) or `horizontal` (avatars side by side, wrapping when narrow). |
+| `only_home` | `false` | List only people who are home. The card takes no space when nobody is. |
+| `show_name` | vertical `true`, horizontal `false` | Show the person's name. |
+| `show_room` | vertical `true`, horizontal `false` | Show the room, status and confidence text. |
 | `sort` | `config` | `config` (as listed), `home_first`, or `name`. |
 | `capitalize_room` | `true` | Turns `master_bedroom` into `Master Bedroom`. Values that already contain capitals are left alone. |
 | `room_attribute` | none | Read the room from this attribute of the room sensor instead of its state. |

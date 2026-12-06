@@ -9,6 +9,10 @@
 //       room: sensor.room_presence_alex  # optional: sensor whose state is the room
 //       name: Alex                       # optional name override
 //       icon: mdi:account                # optional icon (avatar: icon, or no picture)
+//   layout: vertical                     # vertical (list) | horizontal (avatars in a row)
+//   only_home: false                     # list only people who are home
+//   show_name: true                      # default: true vertical, false horizontal
+//   show_room: true                      # default: true vertical, false horizontal
 //   sort: config                         # config | home_first | name
 //   capitalize_room: true                # "master_bedroom" -> "Master Bedroom"
 //   room_attribute: null                 # read the room from this attribute instead
@@ -38,6 +42,8 @@
 const DEFAULTS = {
   title: undefined,
   people: [],
+  layout: "vertical",
+  only_home: false,
   sort: "config",
   capitalize_room: true,
   room_attribute: null,
@@ -87,6 +93,9 @@ class PersonPresenceCard extends HTMLElement {
         throw new Error(`person-presence-card: people[${i}] needs an 'entity'.`);
       }
     });
+    if (config.layout && !["vertical", "horizontal"].includes(config.layout)) {
+      throw new Error("person-presence-card: 'layout' must be vertical or horizontal.");
+    }
     if (config.sort && !["config", "home_first", "name"].includes(config.sort)) {
       throw new Error("person-presence-card: 'sort' must be config, home_first or name.");
     }
@@ -142,12 +151,29 @@ class PersonPresenceCard extends HTMLElement {
     this._update();
   }
 
+  _horizontal() {
+    return this._config?.layout === "horizontal";
+  }
+
+  _show(key) {
+    const value = this._config[key];
+    return value === undefined || value === null ? !this._horizontal() : value !== false;
+  }
+
+  _rowCount() {
+    const title = this._config?.title ? 1 : 0;
+    if (this._horizontal()) {
+      return title + (this._show("show_name") || this._show("show_room") ? 2 : 1);
+    }
+    return (this._config?.people.length || 1) + title;
+  }
+
   getCardSize() {
-    return (this._config?.people.length || 1) + (this._config?.title ? 1 : 0);
+    return this._rowCount();
   }
 
   getGridOptions() {
-    const rows = (this._config?.people.length || 1) + (this._config?.title ? 1 : 0);
+    const rows = this._rowCount();
     return { columns: 12, min_columns: 4, rows, min_rows: rows };
   }
 
@@ -270,6 +296,30 @@ class PersonPresenceCard extends HTMLElement {
           color: ${this._color(c.colors.secondary)};
         }
         .sub:empty { display: none; }
+        ${this._show("show_name") ? "" : ".name { display: none; }"}
+        ${this._show("show_room") ? "" : ".status { display: none; }"}
+        ${
+          this._horizontal()
+            ? `
+        ha-card { padding: 10px 8px; }
+        .list { display: flex; flex-wrap: wrap; justify-content: space-around; align-items: flex-start; gap: 4px 8px; }
+        .row {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+          padding: 4px 6px;
+          min-height: 0;
+          min-width: ${size + 2 * gap + 8}px;
+          max-width: 120px;
+          text-align: center;
+        }
+        .row .name { font-size: 14px; max-width: 100%; }
+        .status { text-align: center; max-width: 100%; }
+        .main { font-size: 13px; }
+        .sub { font-size: 11px; }`
+            : ""
+        }
       </style>
       <ha-card>
         ${c.title ? `<div class="title"></div>` : ""}
@@ -402,7 +452,11 @@ class PersonPresenceCard extends HTMLElement {
   _update() {
     const c = this._config;
     const list = this.shadowRoot.querySelector(".list");
-    const items = this._sorted(c.people.map((p) => this._describe(p)));
+    let items = c.people.map((p) => this._describe(p));
+    if (c.only_home) items = items.filter((item) => item.kind === "home");
+    items = this._sorted(items);
+    // A filtered-down card with nobody to show takes no space.
+    this.style.display = items.length === 0 && c.only_home ? "none" : "";
 
     // Keep each row's element across updates; only reorder and refill.
     const seen = new Set();
@@ -601,6 +655,21 @@ class PersonPresenceCard extends HTMLElement {
           type: "grid",
           name: "",
           schema: [
+            {
+              name: "layout",
+              selector: {
+                select: {
+                  mode: "dropdown",
+                  options: [
+                    { value: "vertical", label: "Vertical (list)" },
+                    { value: "horizontal", label: "Horizontal (row)" },
+                  ],
+                },
+              },
+            },
+            { name: "only_home", selector: { boolean: {} } },
+            { name: "show_name", selector: { boolean: {} } },
+            { name: "show_room", selector: { boolean: {} } },
             {
               name: "sort",
               selector: {

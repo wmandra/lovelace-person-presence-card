@@ -60,6 +60,23 @@ EVALUATE = """async()=>{
   out.missing_person=q(mk({people:[{entity:'person.zz'}]}),'.main').textContent;
   out.errors=['{}','{"people":[]}','{"people":[{}]}','{"people":[{"entity":"person.a"}],"sort":"x"}','{"people":[{"entity":"person.a"}],"avatar":"x"}'].map(j=>{try{document.createElement('person-presence-card').setConfig(JSON.parse(j));return 'no error'}catch(er){return 'error'}});
 
+  // horizontal layout
+  e=mk({layout:'horizontal'});
+  out.h_default=[getComputedStyle(q(e,'.row')).flexDirection,getComputedStyle(q(e,'.name')).display,getComputedStyle(q(e,'.status')).display];
+  e=mk({layout:'horizontal',show_name:true,show_room:true});
+  out.h_shown=[getComputedStyle(q(e,'.name')).display,getComputedStyle(q(e,'.status')).display];
+  e=mk({show_name:false});
+  out.v_hide_name=getComputedStyle(q(e,'.name')).display;
+  e=mk({layout:'horizontal',only_home:true});
+  out.only_home=[qa(e,'.row').length,e.style.display];
+  e=mk({only_home:true,people:[{entity:'person.b'}]});
+  out.only_home_empty=e.style.display;
+  e.hass={states:{...states,'person.b':S('home',{friendly_name:'Bo'})},locale:{language:'en'}};
+  out.only_home_back=[qa(e,'.row').length,e.style.display];
+  out.h_grid=mk({layout:'horizontal'}).getGridOptions().rows;
+  out.h_grid_avatars=mk({layout:'horizontal',title:'T'}).getCardSize();
+  try{document.createElement('person-presence-card').setConfig({people:[{entity:'person.a'}],layout:'x'});out.bad_layout='no error'}catch(er){out.bad_layout='error'}
+
   // actions
   e=mk({}); const ev=[]; e.addEventListener('hass-more-info',x=>ev.push(x.detail.entityId));
   const row0=q(e,'.row'); row0.click();
@@ -132,6 +149,14 @@ async def main():
     t("no room sensor", o["no_room_sensor"], "Home")
     t("missing person", o["missing_person"], "Unknown")
     t("config errors", o["errors"], ["error"] * 5)
+    t("horizontal defaults hide name and room", o["h_default"], ["column", "none", "none"])
+    t("horizontal can show them", o["h_shown"], ["block", "block"])
+    t("vertical can hide name", o["v_hide_name"], "none")
+    t("only_home filters", o["only_home"], [1, ""])
+    t("only_home hides empty card", o["only_home_empty"], "none")
+    t("only_home reappears", o["only_home_back"], [1, ""])
+    t("horizontal card size", [o["h_grid"], o["h_grid_avatars"]], [1, 2])
+    t("bad layout", o["bad_layout"], "error")
     t("more-info", o["more_info"], ["person.a", "person.a"])
     t("action none", o["none"], [0, True])
     t("perform-action", o["call"], [["light", "turn_on", {"brightness": 5}, {"entity_id": "light.x"}]])
