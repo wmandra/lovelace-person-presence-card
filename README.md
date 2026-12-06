@@ -1,0 +1,147 @@
+# Person Presence Card
+
+A Home Assistant dashboard card that shows where each person is: home or away,
+and, when home, which room, with an optional room-detection confidence line.
+It works with any sensor whose state is a room name, and uses the sensor's
+`confidence` and `basis` attributes when it has them.
+
+> **Status:** early release. Options may change between versions.
+
+## Features
+
+- One row per person: avatar with a status ring, name, and current room.
+- Status ring colors for home, away, in another zone and unknown.
+- Away and zone rows show the zone name and when the person got there.
+- Optional confidence line under the room (`92% · sensor`), colored by level.
+- Sorting: as listed, home first, or by name.
+- Colors accept CSS values or bare theme names (`red`, `primary`, `green`).
+- Follows the theme; no card_mod needed.
+- Card-level tap, hold and double-tap actions (more-info by default).
+- Visual editor support in the dashboard card editor.
+
+## Installation
+
+### HACS (custom repository)
+
+1. In HACS, add `https://github.com/wmandra/lovelace-person-presence-card` as a
+   custom repository with the dashboard (frontend) category.
+2. Install **Person Presence Card** and reload the browser.
+
+### Manual
+
+1. Copy `lovelace-person-presence-card.js` into your `config/www/` folder.
+2. Add it as a dashboard resource of type *JavaScript module*:
+   `/local/lovelace-person-presence-card.js`.
+
+## Configuration
+
+Minimal (home or away only):
+
+```yaml
+type: custom:person-presence-card
+people:
+  - entity: person.alex
+  - entity: person.sam
+```
+
+With rooms and confidence:
+
+```yaml
+type: custom:person-presence-card
+title: Family Members
+people:
+  - entity: person.alex
+    room: sensor.room_presence_alex
+  - entity: person.sam
+    room: sensor.room_presence_sam
+    name: Sammy
+grid_options:
+  columns: full
+```
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `title` | none | Heading shown above the list. |
+| `people` | required | List of people (see below). |
+| `sort` | `config` | `config` (as listed), `home_first`, or `name`. |
+| `capitalize_room` | `true` | Turns `master_bedroom` into `Master Bedroom`. Values that already contain capitals are left alone. |
+| `room_attribute` | none | Read the room from this attribute of the room sensor instead of its state. |
+| `avatar` | `picture` | `picture` (falls back to the icon), `icon`, or `none`. |
+| `avatar_size` | `40` | Avatar diameter in pixels. |
+| `ring` | `true` | Draw the status ring around the avatar. |
+| `away.show_since` | `true` | Show "since 2:41 PM" for people who are not home. |
+| `away.labels` | `{not_home: Away}` | Text per person state, for example `work: At work`. Other zones use the zone's name. |
+| `confidence.show` | `true` | Show the confidence line. Hidden per row when the sensor has no such attribute. |
+| `confidence.attribute` | `confidence` | Attribute holding a 0-100 value. |
+| `confidence.basis_attribute` | `basis` | Attribute naming how the room was decided. |
+| `confidence.basis_labels` | `{}` | Rename basis values, for example `sensor: Motion`. |
+| `confidence.thresholds` | `{high: 80, medium: 50}` | Levels at or above `high` are high, at or above `medium` are medium, the rest low. |
+| `tap_action` | `more-info` | Standard action; opens the person. |
+| `hold_action` | `none` | Standard action. |
+| `double_tap_action` | `none` | Standard action. |
+| `colors` | see below | Ring and text colors. |
+
+Each entry in `people`:
+
+| Option | Description |
+| --- | --- |
+| `entity` | Required. A `person` entity. |
+| `room` | Sensor whose state is the person's room. Without it the row shows "Home". |
+| `name` | Replaces the person's name. |
+| `icon` | Icon used when there is no picture. |
+
+Supported actions: `more-info`, `navigate`, `url`, `toggle`, `perform-action`
+and `none`.
+
+### Colors
+
+Every value is a CSS color, a `var(--theme-variable)`, or a bare theme name
+such as `red`, which means `var(--red-color)`.
+
+| Option | Default |
+| --- | --- |
+| `colors.ring.home` | `var(--state-active-color, var(--success-color))` |
+| `colors.ring.away` | `var(--disabled-text-color)` |
+| `colors.ring.zone` | `var(--info-color, var(--primary-color))` |
+| `colors.ring.unknown` | `var(--disabled-text-color)` |
+| `colors.confidence.high` | `var(--success-color)` |
+| `colors.confidence.medium` | `var(--warning-color)` |
+| `colors.confidence.low` | `var(--error-color)` |
+| `colors.name` | `var(--primary-text-color)` |
+| `colors.room` | `var(--primary-text-color)` |
+| `colors.secondary` | `var(--secondary-text-color)` (away text, "since" line) |
+
+```yaml
+colors:
+  ring:
+    home: "#2e7d32"
+    away: grey
+  confidence:
+    high: green
+    medium: orange
+    low: red
+```
+
+## Room sensor
+
+The room sensor can be anything. Its state is shown as the room. If it also has
+a numeric `confidence` attribute (0-100) and a `basis` attribute, the card shows
+them under the room. Rows for people who are not home never show a room.
+
+## Development
+
+```
+pip install playwright
+playwright install chromium
+python tests/test_card.py
+```
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+Developed with the assistance of Claude.ai.

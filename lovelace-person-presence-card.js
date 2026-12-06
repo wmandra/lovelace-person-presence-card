@@ -1,0 +1,699 @@
+// person-presence-card
+// A list of people showing whether each is home or away and, when home, which
+// room they are in, with an optional room-detection confidence line.
+//
+//   type: custom:person-presence-card
+//   title: Family Members                # optional heading
+//   people:
+//     - entity: person.alex              # required: person entity
+//       room: sensor.room_presence_alex  # optional: sensor whose state is the room
+//       name: Alex                       # optional name override
+//       icon: mdi:account                # optional icon (avatar: icon, or no picture)
+//   sort: config                         # config | home_first | name
+//   capitalize_room: true                # "master_bedroom" -> "Master Bedroom"
+//   room_attribute: null                 # read the room from this attribute instead
+//   away:
+//     show_since: true
+//     labels: { not_home: Away }         # text per state, e.g. { work: At work }
+//   avatar: picture                      # picture | icon | none
+//   avatar_size: 40                      # px
+//   ring: true                           # status ring around the avatar
+//   confidence:
+//     show: true                         # hidden per row when the attribute is missing
+//     attribute: confidence              # 0-100
+//     basis_attribute: basis
+//     basis_labels: { sensor: Motion }
+//     thresholds: { high: 80, medium: 50 }
+//   tap_action: { action: more-info }    # also hold_action, double_tap_action
+//   colors:                              # CSS colors, or bare theme names (red, primary)
+//     ring: { home: ..., away: ..., zone: ..., unknown: ... }
+//     confidence: { high: ..., medium: ..., low: ... }
+//     name: null
+//     room: null
+//     secondary: null
+//
+// The room sensor may expose `confidence` (0-100) and `basis` attributes; both
+// are optional. Colors default to theme variables, so the card follows the theme.
+
+const DEFAULTS = {
+  title: undefined,
+  people: [],
+  sort: "config",
+  capitalize_room: true,
+  room_attribute: null,
+  avatar: "picture",
+  avatar_size: 40,
+  ring: true,
+  tap_action: { action: "more-info" },
+  hold_action: { action: "none" },
+  double_tap_action: { action: "none" },
+};
+
+const DEFAULT_COLORS = {
+  ring: {
+    home: "var(--state-active-color, var(--success-color))",
+    away: "var(--disabled-text-color)",
+    zone: "var(--info-color, var(--primary-color))",
+    unknown: "var(--disabled-text-color)",
+  },
+  confidence: {
+    high: "var(--success-color)",
+    medium: "var(--warning-color)",
+    low: "var(--error-color)",
+  },
+  name: "var(--primary-text-color)",
+  room: "var(--primary-text-color)",
+  secondary: "var(--secondary-text-color)",
+};
+
+const UNKNOWN_STATES = ["unknown", "unavailable", "", "none"];
+
+class PersonPresenceCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = undefined;
+    this._hass = undefined;
+    this._watched = [];
+    this._snapshot = [];
+  }
+
+  setConfig(config) {
+    if (!config || !Array.isArray(config.people) || config.people.length === 0) {
+      throw new Error("person-presence-card: 'people' must list at least one person.");
+    }
+    config.people.forEach((p, i) => {
+      if (!p || typeof p.entity !== "string" || !p.entity) {
+        throw new Error(`person-presence-card: people[${i}] needs an 'entity'.`);
+      }
+    });
+    if (config.sort && !["config", "home_first", "name"].includes(config.sort)) {
+      throw new Error("person-presence-card: 'sort' must be config, home_first or name.");
+    }
+    if (config.avatar && !["picture", "icon", "none"].includes(config.avatar)) {
+      throw new Error("person-presence-card: 'avatar' must be picture, icon or none.");
+    }
+
+    const confidence = {
+      show: true,
+      attribute: "confidence",
+      basis_attribute: "basis",
+      basis_labels: {},
+      ...(config.confidence || {}),
+      thresholds: { high: 80, medium: 50, ...((config.confidence || {}).thresholds || {}) },
+    };
+    const colors = {
+      ring: { ...DEFAULT_COLORS.ring, ...((config.colors || {}).ring || {}) },
+      confidence: { ...DEFAULT_COLORS.confidence, ...((config.colors || {}).confidence || {}) },
+      name: (config.colors || {}).name || DEFAULT_COLORS.name,
+      room: (config.colors || {}).room || DEFAULT_COLORS.room,
+      secondary: (config.colors || {}).secondary || DEFAULT_COLORS.secondary,
+    };
+    const away = {
+      show_since: true,
+      ...(config.away || {}),
+      labels: { not_home: "Away", ...((config.away || {}).labels || {}) },
+    };
+
+    this._config = { ...DEFAULTS, ...config, confidence, colors, away };
+    this._watched = [];
+    this._config.people.forEach((p) => {
+      this._watched.push(p.entity);
+      if (p.room) this._watched.push(p.room);
+    });
+    this._snapshot = [];
+    this._build();
+    if (this._hass) this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config || !this.shadowRoot.querySelector("ha-card")) return;
+
+    // hass changes on every state change in the system. Only redraw when one of
+    // the entities this card shows (or a zone it may name) changed.
+    const next = this._collect();
+    if (
+      next.length === this._snapshot.length &&
+      next.every((s, i) => s === this._snapshot[i])
+    ) {
+      return;
+    }
+    this._update();
+  }
+
+  getCardSize() {
+    return (this._config?.people.length || 1) + (this._config?.title ? 1 : 0);
+  }
+
+  getGridOptions() {
+    const rows = (this._config?.people.length || 1) + (this._config?.title ? 1 : 0);
+    return { columns: 12, min_columns: 4, rows, min_rows: rows };
+  }
+
+  _collect() {
+    const states = this._hass ? this._hass.states : {};
+    const out = this._watched.map((id) => states[id]);
+    // Zone entities supply friendly names for people who are in a zone.
+    this._config.people.forEach((p) => {
+      const person = states[p.entity];
+      out.push(person ? states[`zone.${person.state}`] : undefined);
+    });
+    return out;
+  }
+
+  // Bare color names from the UI color picker (red, primary, ...) map to the
+  // theme variable. Anything else (var(...), hex, rgb, ...) is used as given.
+  _color(value) {
+    const passthrough = ["transparent", "inherit", "currentcolor", "initial", "unset"];
+    if (
+      typeof value === "string" &&
+      /^[a-z]+(-[a-z]+)*$/i.test(value) &&
+      !passthrough.includes(value.toLowerCase())
+    ) {
+      return `var(--${value}-color)`;
+    }
+    return value;
+  }
+
+  _build() {
+    const c = this._config;
+    const size = Number(c.avatar_size) > 0 ? Number(c.avatar_size) : 40;
+    const gap = c.ring ? 3 : 0;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; min-width: 0; }
+        ha-card {
+          box-sizing: border-box;
+          height: 100%;
+          padding: 8px 0;
+          overflow: hidden;
+        }
+        .title {
+          padding: 8px 16px 4px;
+          font-size: var(--ha-card-header-font-size, 20px);
+          font-weight: 500;
+          line-height: 1.3;
+          color: var(--ha-card-header-color, var(--primary-text-color));
+        }
+        .row {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr) auto;
+          align-items: center;
+          column-gap: 14px;
+          padding: 8px 16px;
+          min-height: ${size + 2 * gap + 4}px;
+          box-sizing: border-box;
+          cursor: pointer;
+          outline: none;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .row.none { cursor: default; }
+        .row:focus-visible { background: var(--secondary-background-color); }
+        .avatar {
+          box-sizing: border-box;
+          width: ${size + 2 * gap + (c.ring ? 4 : 0)}px;
+          height: ${size + 2 * gap + (c.ring ? 4 : 0)}px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border: ${c.ring ? "2px solid var(--ring)" : "0"};
+          padding: ${gap}px;
+          transition: border-color 0.3s;
+        }
+        .avatar.hidden { display: none; }
+        .avatar .pic, .avatar ha-icon, .avatar .initial {
+          width: ${size}px;
+          height: ${size}px;
+          border-radius: 50%;
+          box-sizing: border-box;
+        }
+        .avatar .pic { object-fit: cover; display: block; }
+        .avatar .initial, .avatar ha-icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--secondary-background-color);
+          color: var(--secondary-text-color);
+          font-size: ${Math.round(size * 0.45)}px;
+          --mdc-icon-size: ${Math.round(size * 0.6)}px;
+        }
+        .row.away .pic { filter: grayscale(0.6); opacity: 0.8; }
+        .name {
+          min-width: 0;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 1.25;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: ${this._color(c.colors.name)};
+        }
+        .status { text-align: right; min-width: 0; max-width: 100%; }
+        .main {
+          font-size: 16px;
+          line-height: 1.25;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: ${this._color(c.colors.room)};
+        }
+        .row.away .main, .row.unknown .main { color: ${this._color(c.colors.secondary)}; }
+        .sub {
+          font-size: 12px;
+          line-height: 1.3;
+          margin-top: 1px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          color: ${this._color(c.colors.secondary)};
+        }
+        .sub:empty { display: none; }
+      </style>
+      <ha-card>
+        ${c.title ? `<div class="title"></div>` : ""}
+        <div class="list"></div>
+      </ha-card>`;
+    if (c.title) this.shadowRoot.querySelector(".title").textContent = c.title;
+    this._rows = new Map();
+  }
+
+  _zoneName(stateValue) {
+    const zone = this._hass.states[`zone.${stateValue}`];
+    if (zone?.attributes?.friendly_name) return zone.attributes.friendly_name;
+    return String(stateValue)
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (m) => m.toUpperCase());
+  }
+
+  _formatSince(isoString) {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return "";
+    const language = this._hass?.locale?.language || undefined;
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const time = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }).format(d);
+    if (sameDay) return time;
+    const day = new Intl.DateTimeFormat(language, { weekday: "short" }).format(d);
+    const ageDays = (now - d) / 86400000;
+    if (ageDays < 7) return `${day} ${time}`;
+    return `${new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(d)} ${time}`;
+  }
+
+  _prettyRoom(value) {
+    const text = String(value);
+    if (!this._config.capitalize_room) return text;
+    // Only touch values that look like slugs; leave "Great Room" alone.
+    if (text === text.toLowerCase() || text.includes("_")) {
+      return text.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+    }
+    return text;
+  }
+
+  // Resolve everything a row shows from the current states.
+  _describe(person) {
+    const c = this._config;
+    const states = this._hass.states;
+    const pe = states[person.entity];
+    const name = person.name || pe?.attributes?.friendly_name || person.entity;
+    const result = {
+      id: person.entity,
+      name,
+      kind: "unknown",
+      main: "Unknown",
+      since: "",
+      conf: null,
+      picture: pe?.attributes?.entity_picture || "",
+      icon: person.icon || pe?.attributes?.icon || "mdi:account",
+    };
+    if (!pe || UNKNOWN_STATES.includes(String(pe.state).toLowerCase())) return result;
+
+    const state = pe.state;
+    const sinceText = c.away.show_since && pe.last_changed ? this._formatSince(pe.last_changed) : "";
+
+    if (state === "home") {
+      result.kind = "home";
+      const re = person.room ? states[person.room] : undefined;
+      let roomValue = re
+        ? c.room_attribute
+          ? re.attributes?.[c.room_attribute]
+          : re.state
+        : undefined;
+      if (roomValue === undefined || roomValue === null || UNKNOWN_STATES.includes(String(roomValue).toLowerCase())) {
+        result.main = person.room ? "Unknown" : "Home";
+        result.roomUnknown = !!person.room;
+      } else if (String(roomValue).toLowerCase() === "not_home") {
+        result.main = "Home";
+      } else {
+        result.main = this._prettyRoom(roomValue);
+      }
+      if (re && c.confidence.show !== false && result.main !== "Unknown") {
+        const raw = re.attributes?.[c.confidence.attribute];
+        const value = Number(raw);
+        if (raw !== undefined && raw !== null && raw !== "" && !isNaN(value)) {
+          const t = c.confidence.thresholds;
+          const tier = value >= t.high ? "high" : value >= t.medium ? "medium" : "low";
+          const basisRaw = re.attributes?.[c.confidence.basis_attribute];
+          let basis = "";
+          if (basisRaw !== undefined && basisRaw !== null && basisRaw !== "") {
+            basis = c.confidence.basis_labels[basisRaw] ?? String(basisRaw);
+          }
+          result.conf = {
+            text: `${Math.round(value)}%${basis ? ` · ${basis}` : ""}`,
+            tier,
+          };
+        }
+      }
+      return result;
+    }
+
+    result.since = sinceText;
+    if (state === "not_home") {
+      result.kind = "away";
+      result.main = c.away.labels.not_home;
+    } else {
+      result.kind = "zone";
+      result.main = c.away.labels[state] ?? this._zoneName(state);
+    }
+    return result;
+  }
+
+  _ringColor(kind) {
+    const ring = this._config.colors.ring;
+    return this._color(kind === "home" ? ring.home : kind === "away" ? ring.away : kind === "zone" ? ring.zone : ring.unknown);
+  }
+
+  _sorted(items) {
+    const sort = this._config.sort;
+    if (sort === "name") {
+      return [...items].sort((a, b) => a.name.localeCompare(b.name, this._hass?.locale?.language));
+    }
+    if (sort === "home_first") {
+      const rank = (k) => (k === "home" ? 0 : k === "zone" ? 1 : k === "away" ? 2 : 3);
+      return items
+        .map((item, i) => [item, i])
+        .sort((a, b) => rank(a[0].kind) - rank(b[0].kind) || a[1] - b[1])
+        .map((x) => x[0]);
+    }
+    return items;
+  }
+
+  _update() {
+    const c = this._config;
+    const list = this.shadowRoot.querySelector(".list");
+    const items = this._sorted(c.people.map((p) => this._describe(p)));
+
+    // Keep each row's element across updates; only reorder and refill.
+    const seen = new Set();
+    items.forEach((item, index) => {
+      seen.add(item.id);
+      let row = this._rows.get(item.id);
+      if (!row) {
+        row = this._createRow(item.id);
+        this._rows.set(item.id, row.el);
+        row = row.el;
+      }
+      this._fillRow(row, item);
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+    });
+    this._rows.forEach((el, id) => {
+      if (!seen.has(id)) {
+        el.remove();
+        this._rows.delete(id);
+      }
+    });
+
+    this._snapshot = this._collect();
+  }
+
+  _createRow(id) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.dataset.entity = id;
+    row.innerHTML = `
+      <div class="avatar"></div>
+      <div class="name"></div>
+      <div class="status"><div class="main"></div><div class="sub"></div></div>`;
+    this._bindActions(row, id);
+    return { el: row };
+  }
+
+  _fillRow(row, item) {
+    const c = this._config;
+    row.className = `row ${item.kind}${this._actionFor(item.id, "tap").action === "none" ? " none" : ""}`;
+    row.style.setProperty("--ring", this._ringColor(item.kind));
+    row.setAttribute("aria-label", `${item.name}: ${item.main}${item.since ? ` since ${item.since}` : ""}`);
+
+    const avatar = row.querySelector(".avatar");
+    avatar.classList.toggle("hidden", c.avatar === "none");
+    if (c.avatar !== "none") {
+      const showPicture = c.avatar === "picture" && item.picture;
+      const sig = showPicture ? `pic:${item.picture}` : `icon:${item.icon}`;
+      if (avatar.dataset.sig !== sig) {
+        avatar.dataset.sig = sig;
+        avatar.textContent = "";
+        if (showPicture) {
+          const img = document.createElement("img");
+          img.className = "pic";
+          img.alt = "";
+          img.src = item.picture;
+          avatar.appendChild(img);
+        } else {
+          const icon = document.createElement("ha-icon");
+          icon.setAttribute("icon", item.icon);
+          icon.icon = item.icon;
+          avatar.appendChild(icon);
+        }
+      }
+    }
+
+    row.querySelector(".name").textContent = item.name;
+    row.querySelector(".main").textContent = item.main;
+
+    const sub = row.querySelector(".sub");
+    sub.style.color = "";
+    if (item.kind === "home" && item.conf) {
+      sub.textContent = item.conf.text;
+      sub.style.color = this._color(c.colors.confidence[item.conf.tier]);
+    } else if ((item.kind === "away" || item.kind === "zone") && item.since) {
+      sub.textContent = `since ${item.since}`;
+    } else {
+      sub.textContent = "";
+    }
+  }
+
+  _actionFor(entityId, kind) {
+    const map = { tap: "tap_action", hold: "hold_action", double: "double_tap_action" };
+    const cfg = this._config[map[kind]];
+    return cfg && cfg.action ? cfg : { action: "none" };
+  }
+
+  _bindActions(row, entityId) {
+    let holdTimer;
+    let held = false;
+    let clickTimer;
+    let lastClick = 0;
+    const hasDouble = () => this._actionFor(entityId, "double").action !== "none";
+
+    row.addEventListener("pointerdown", () => {
+      held = false;
+      if (this._actionFor(entityId, "hold").action === "none") return;
+      holdTimer = setTimeout(() => {
+        held = true;
+        this._run(entityId, "hold");
+      }, 500);
+    });
+    const cancel = () => clearTimeout(holdTimer);
+    row.addEventListener("pointerup", cancel);
+    row.addEventListener("pointerleave", cancel);
+    row.addEventListener("pointercancel", cancel);
+
+    row.addEventListener("click", () => {
+      if (held) {
+        held = false;
+        return;
+      }
+      if (!hasDouble()) {
+        this._run(entityId, "tap");
+        return;
+      }
+      const now = Date.now();
+      if (now - lastClick < 250) {
+        clearTimeout(clickTimer);
+        lastClick = 0;
+        this._run(entityId, "double");
+        return;
+      }
+      lastClick = now;
+      clickTimer = setTimeout(() => this._run(entityId, "tap"), 250);
+    });
+
+    row.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        this._run(entityId, "tap");
+      }
+    });
+  }
+
+  _run(entityId, kind) {
+    const cfg = this._actionFor(entityId, kind);
+    const fire = (type, detail) =>
+      this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+    switch (cfg.action) {
+      case "more-info":
+        fire("hass-more-info", { entityId: cfg.entity || entityId });
+        break;
+      case "navigate":
+        if (cfg.navigation_path) {
+          window.history.pushState(null, "", cfg.navigation_path);
+          fire("location-changed", { replace: !!cfg.navigation_replace });
+        }
+        break;
+      case "url":
+        if (cfg.url_path) window.open(cfg.url_path, cfg.new_tab === false ? "_self" : "_blank");
+        break;
+      case "toggle":
+        this._hass?.callService("homeassistant", "toggle", { entity_id: cfg.entity || entityId });
+        break;
+      case "perform-action":
+      case "call-service": {
+        const full = cfg.perform_action || cfg.service;
+        if (full && full.includes(".")) {
+          const [domain, service] = full.split(".", 2);
+          this._hass?.callService(domain, service, cfg.data || cfg.service_data || {}, cfg.target);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  static getConfigForm() {
+    const actions = (name) => ({
+      name,
+      selector: { ui_action: {} },
+    });
+    return {
+      schema: [
+        { name: "title", selector: { text: {} } },
+        {
+          name: "people",
+          required: true,
+          selector: {
+            object: {
+              multiple: true,
+              label_field: "entity",
+              fields: {
+                entity: { required: true, label: "Person", selector: { entity: { domain: "person" } } },
+                room: { label: "Room sensor", selector: { entity: { domain: "sensor" } } },
+                name: { label: "Name", selector: { text: {} } },
+                icon: { label: "Icon", selector: { icon: {} } },
+              },
+            },
+          },
+        },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            {
+              name: "sort",
+              selector: {
+                select: {
+                  mode: "dropdown",
+                  options: [
+                    { value: "config", label: "As listed" },
+                    { value: "home_first", label: "Home first" },
+                    { value: "name", label: "Name" },
+                  ],
+                },
+              },
+            },
+            {
+              name: "avatar",
+              selector: {
+                select: {
+                  mode: "dropdown",
+                  options: [
+                    { value: "picture", label: "Picture" },
+                    { value: "icon", label: "Icon" },
+                    { value: "none", label: "None" },
+                  ],
+                },
+              },
+            },
+            { name: "avatar_size", selector: { number: { min: 24, max: 96, mode: "box", unit_of_measurement: "px" } } },
+            { name: "ring", selector: { boolean: {} } },
+            { name: "capitalize_room", selector: { boolean: {} } },
+          ],
+        },
+        {
+          type: "expandable",
+          name: "confidence",
+          title: "Confidence line",
+          schema: [
+            { name: "show", selector: { boolean: {} } },
+            { name: "attribute", selector: { text: {} } },
+            { name: "basis_attribute", selector: { text: {} } },
+          ],
+        },
+        {
+          type: "expandable",
+          name: "colors",
+          title: "Colors",
+          schema: [
+            {
+              type: "expandable",
+              name: "ring",
+              title: "Status ring",
+              schema: [
+                { name: "home", selector: { ui_color: {} } },
+                { name: "away", selector: { ui_color: {} } },
+                { name: "zone", selector: { ui_color: {} } },
+                { name: "unknown", selector: { ui_color: {} } },
+              ],
+            },
+            {
+              type: "expandable",
+              name: "confidence",
+              title: "Confidence text",
+              schema: [
+                { name: "high", selector: { ui_color: {} } },
+                { name: "medium", selector: { ui_color: {} } },
+                { name: "low", selector: { ui_color: {} } },
+              ],
+            },
+            { name: "name", selector: { ui_color: {} } },
+            { name: "room", selector: { ui_color: {} } },
+            { name: "secondary", selector: { ui_color: {} } },
+          ],
+        },
+        actions("tap_action"),
+        actions("hold_action"),
+        actions("double_tap_action"),
+      ],
+      computeLabel: (schema) => schema.name.replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase()),
+    };
+  }
+
+  static getStubConfig(hass) {
+    const person = hass ? Object.keys(hass.states).find((id) => id.startsWith("person.")) : undefined;
+    return { people: [{ entity: person || "person.example" }] };
+  }
+}
+
+if (!customElements.get("person-presence-card")) {
+  customElements.define("person-presence-card", PersonPresenceCard);
+}
+
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: "person-presence-card",
+  name: "Person Presence Card",
+  description: "Shows where each person is: home or away, the room, and detection confidence.",
+});
