@@ -77,6 +77,11 @@ EVALUATE = """async()=>{
   out.h_grid_avatars=mk({layout:'horizontal',title:'T'}).getCardSize();
   try{document.createElement('person-presence-card').setConfig({people:[{entity:'person.a'}],layout:'x'});out.bad_layout='no error'}catch(er){out.bad_layout='error'}
 
+  // more_info_entity
+  const mi=(cfg,i)=>{const x=mk(cfg);const l=[];x.addEventListener('hass-more-info',v=>l.push(v.detail.entityId));qa(x,'.row')[i].click();return l[0]};
+  out.mi=[mi({more_info_entity:'room'},0),mi({more_info_entity:'room'},2),mi({},0),mi({more_info_entity:'room',tap_action:{action:'more-info',entity:'light.z'}},0)];
+  try{document.createElement('person-presence-card').setConfig({people:[{entity:'person.a'}],more_info_entity:'x'});out.bad_mi='no error'}catch(er){out.bad_mi='error'}
+
   // actions
   e=mk({}); const ev=[]; e.addEventListener('hass-more-info',x=>ev.push(x.detail.entityId));
   const row0=q(e,'.row'); row0.click();
@@ -157,6 +162,8 @@ async def main():
     t("only_home reappears", o["only_home_back"], [1, ""])
     t("horizontal card size", [o["h_grid"], o["h_grid_avatars"]], [1, 2])
     t("bad layout", o["bad_layout"], "error")
+    t("more_info_entity", o["mi"], ["sensor.ra", "sensor.rc", "person.a", "light.z"])
+    t("bad more_info_entity", o["bad_mi"], "error")
     t("more-info", o["more_info"], ["person.a", "person.a"])
     t("action none", o["none"], [0, True])
     t("perform-action", o["call"], [["light", "turn_on", {"brightness": 5}, {"entity_id": "light.x"}]])

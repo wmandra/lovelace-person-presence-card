@@ -99,7 +99,8 @@ tap_action:
 | `confidence.basis_attribute` | `basis` | Attribute naming how the room was decided. |
 | `confidence.basis_labels` | `{}` | Rename basis values, for example `sensor: Motion`. |
 | `confidence.thresholds` | `{high: 80, medium: 50}` | Levels at or above `high` are high, at or above `medium` are medium, the rest low. |
-| `tap_action` | `more-info` | Standard action; opens the person. |
+| `more_info_entity` | `person` | What a `more-info` action opens: `person`, or `room` for the person's room sensor (rows without a room sensor open the person). |
+| `tap_action` | `more-info` | Standard action. |
 | `hold_action` | `none` | Standard action. |
 | `double_tap_action` | `none` | Standard action. |
 | `colors` | see below | Ring and text colors. |

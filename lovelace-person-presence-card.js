@@ -28,6 +28,7 @@
 //     basis_attribute: basis
 //     basis_labels: { sensor: Motion }
 //     thresholds: { high: 80, medium: 50 }
+//   more_info_entity: person             # person | room: what a more-info action opens
 //   tap_action: { action: more-info }    # also hold_action, double_tap_action
 //   colors:                              # CSS colors, or bare theme names (red, primary)
 //     ring: { home: ..., away: ..., zone: ..., unknown: ... }
@@ -50,6 +51,7 @@ const DEFAULTS = {
   avatar: "picture",
   avatar_size: 40,
   ring: true,
+  more_info_entity: "person",
   tap_action: { action: "more-info" },
   hold_action: { action: "none" },
   double_tap_action: { action: "none" },
@@ -98,6 +100,9 @@ class PersonPresenceCard extends HTMLElement {
     }
     if (config.sort && !["config", "home_first", "name"].includes(config.sort)) {
       throw new Error("person-presence-card: 'sort' must be config, home_first or name.");
+    }
+    if (config.more_info_entity && !["person", "room"].includes(config.more_info_entity)) {
+      throw new Error("person-presence-card: 'more_info_entity' must be person or room.");
     }
     if (config.avatar && !["picture", "icon", "none"].includes(config.avatar)) {
       throw new Error("person-presence-card: 'avatar' must be picture, icon or none.");
@@ -593,13 +598,23 @@ class PersonPresenceCard extends HTMLElement {
     });
   }
 
+  // The person by default; with more_info_entity: room, the person's room
+  // sensor (falling back to the person when the row has none).
+  _moreInfoTarget(personId) {
+    if (this._config.more_info_entity === "room") {
+      const entry = this._config.people.find((p) => p.entity === personId);
+      if (entry && entry.room) return entry.room;
+    }
+    return personId;
+  }
+
   _run(entityId, kind) {
     const cfg = this._actionFor(entityId, kind);
     const fire = (type, detail) =>
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     switch (cfg.action) {
       case "more-info":
-        fire("hass-more-info", { entityId: cfg.entity || entityId });
+        fire("hass-more-info", { entityId: cfg.entity || this._moreInfoTarget(entityId) });
         break;
       case "navigate":
         if (cfg.navigation_path) {
@@ -692,6 +707,18 @@ class PersonPresenceCard extends HTMLElement {
                     { value: "picture", label: "Picture" },
                     { value: "icon", label: "Icon" },
                     { value: "none", label: "None" },
+                  ],
+                },
+              },
+            },
+            {
+              name: "more_info_entity",
+              selector: {
+                select: {
+                  mode: "dropdown",
+                  options: [
+                    { value: "person", label: "Person" },
+                    { value: "room", label: "Room sensor" },
                   ],
                 },
               },
