@@ -45,6 +45,13 @@ EVALUATE = """async()=>{
   out.conf_hidden=q(mk({confidence:{show:false}}),'.row .sub').textContent;
   out.conf_missing=q(mk({people:[{entity:'person.a',room:'sensor.rb'}]},{...states,'sensor.rb':S('kitchen')}),'.sub').textContent;
   out.basis_label=q(mk({confidence:{basis_labels:{sensor:'Motion'}}}),'.sub').textContent;
+  out.default_labels=['face','radio','sensor','claim','single','pruned','hints','context','habit','gate','night','occupied','loiter','fallback','order','no_match','mystery'].map(b=>q(mk({people:[{entity:'person.a',room:'sensor.ra'}]},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:b})}),'.sub').textContent.split(' · ')[1]);
+  out.label_override=q(mk({people:[{entity:'person.a',room:'sensor.ra'}],confidence:{basis_labels:{habit:'Routine'}}},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:'habit'})}),'.sub').textContent;
+  out.label_keeps_others=q(mk({people:[{entity:'person.a',room:'sensor.ra'}],confidence:{basis_labels:{habit:'Routine'}}},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:'face'})}),'.sub').textContent;
+  out.auto=(()=>{const x=mk({people:'auto'});return qa(x,'.name').map(n=>n.textContent)})();
+  out.auto_rows=(()=>{const x=mk({people:'auto',sort:'home_first'});return qa(x,'.row').map(r=>r.className.split(' ')[1])})();
+  out.auto_update=(()=>{const x=mk({people:'auto'}); const before=qa(x,'.row').length; x.hass={states:{...states,'person.e':S('home',{friendly_name:'Ed'})},locale:{language:'en'}}; return [before,qa(x,'.row').length,x.getCardSize()]})();
+  out.auto_none=(()=>{const x=mk({people:'auto',only_home:true},{'light.x':S('on')});return [qa(x,'.row').length,x.style.display]})();
   out.colors=(()=>{const x=mk({colors:{ring:{home:'red',away:'#123456'},confidence:{high:'blue'},name:'green'}});const rr=qa(x,'.row');return [rr[0].style.getPropertyValue('--ring'),rr[1].style.getPropertyValue('--ring'),rr[0].querySelector('.sub').style.color,x.shadowRoot.querySelector('style').textContent.includes('var(--green-color)')]})();
   out.sort_name=qa(mk({sort:'name'}),'.name').map(x=>x.textContent);
   out.sort_home=qa(mk({sort:'home_first',people:[people[1],people[0],people[2],people[3]]}),'.name').map(x=>x.textContent);
@@ -129,7 +136,7 @@ async def main():
     ring_home = "var(--state-active-color, var(--success-color))"
     results = []
     t = lambda *a: results.append(check(*a))
-    t("home row", o["home"], {"cls": "row home", "name": "Alex", "main": "Master Bedroom", "sub": "92% · sensor", "subColor": "var(--success-color)", "ring": ring_home})
+    t("home row", o["home"], {"cls": "row home", "name": "Alex", "main": "Master Bedroom", "sub": "92% · Sensor", "subColor": "var(--success-color)", "ring": ring_home})
     t("away row", {k: o["away"][k] for k in ("cls", "main")} | {"since": o["away"]["sub"].startswith("since ")}, {"cls": "row away", "main": "Away", "since": True})
     t("zone row", {k: o["zone"][k] for k in ("cls", "main", "ring")}, {"cls": "row zone", "main": "Work", "ring": "var(--info-color, var(--primary-color))"})
     t("unknown row", {k: o["unknown"][k] for k in ("cls", "main", "sub")}, {"cls": "row unknown", "main": "Unknown", "sub": ""})
@@ -140,6 +147,12 @@ async def main():
     t("confidence hidden", o["conf_hidden"], "")
     t("confidence missing attribute", o["conf_missing"], "")
     t("basis labels", o["basis_label"], "92% · Motion")
+    t("default basis labels", o["default_labels"], ["Face ID", "Wi-Fi band", "Sensor", "Sensor", "Solo", "Wi-Fi + sensors", "Activity", "Occasion", "Habit", "Route", "Night", "Occupied", "Lingering", "Guess", "Guess", "No match", "mystery"])
+    t("a configured label replaces one built-in", [o["label_override"].endswith("Routine"), o["label_keeps_others"].endswith("Face ID")], [True, True])
+    t("people auto lists every person entity", o["auto"], ["Alex", "Bo", "Cy", "Di"])
+    t("people auto rows", o["auto_rows"], ["home", "zone", "away", "unknown"])
+    t("people auto follows new people", o["auto_update"], [4, 5, 5])
+    t("people auto with nobody", o["auto_none"], [0, "none"])
     t("custom colors", o["colors"], ["var(--red-color)", "#123456", "var(--blue-color)", True])
     t("sort name", o["sort_name"], ["Alex", "Bo", "Cy", "Di"])
     t("sort home_first", o["sort_home"], ["Alex", "Cy", "Bo", "Di"])
@@ -170,7 +183,7 @@ async def main():
     t("navigate", o["nav"], ["/lovelace/foo"])
     t("unrelated ignored", o["unrelated"], 0)
     t("related redraws", o["related"], 1)
-    t("rows updated in place", [o["in_place"], o["after"]], [True, ["Kitchen", "70% · habit"]])
+    t("rows updated in place", [o["in_place"], o["after"]], [True, ["Kitchen", "70% · Habit"]])
     t("zone name change redraws", o["zone_change"], [2, "Office"])
     t("goes away", o["went_away"], ["Away", True])
     t("grid options", o["grid"], {"columns": 12, "min_columns": 4, "rows": 4, "min_rows": 4})

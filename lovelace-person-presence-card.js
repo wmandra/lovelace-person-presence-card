@@ -4,7 +4,7 @@
 //
 //   type: custom:person-presence-card
 //   title: Family Members                # optional heading
-//   people:
+//   people:                              # a list, or `auto` for every person entity
 //     - entity: person.alex              # required: person entity
 //       room: sensor.room_presence_alex  # optional: sensor whose state is the room
 //       name: Alex                       # optional name override
@@ -26,7 +26,7 @@
 //     show: true                         # hidden per row when the attribute is missing
 //     attribute: confidence              # 0-100
 //     basis_attribute: basis
-//     basis_labels: { sensor: Motion }
+//     basis_labels: { sensor: Motion }   # replaces the built-in label of a basis
 //     thresholds: { high: 80, medium: 50 }
 //   more_info_entity: person             # person | room: what a more-info action opens
 //   tap_action: { action: more-info }    # also hold_action, double_tap_action
@@ -38,7 +38,10 @@
 //     secondary: null
 //
 // The room sensor may expose `confidence` (0-100) and `basis` attributes; both
-// are optional. Colors default to theme variables, so the card follows the theme.
+// are optional. The bases of the UniFi Room Presence integration have short
+// built-in labels (face, radio, sensor, claim, single, pruned, hints, context,
+// habit, gate, night, occupied, loiter, fallback, order, no_match); any other
+// basis is shown as it is. Colors default to theme variables, so the card follows the theme.
 
 const DEFAULTS = {
   title: undefined,
@@ -74,6 +77,26 @@ const DEFAULT_COLORS = {
   secondary: "var(--secondary-text-color)",
 };
 
+// Short labels for the bases the UniFi Room Presence integration reports.
+const DEFAULT_BASIS_LABELS = {
+  face: "Face ID",
+  radio: "Wi-Fi band",
+  sensor: "Sensor",
+  claim: "Sensor",
+  single: "Solo",
+  pruned: "Wi-Fi + sensors",
+  hints: "Activity",
+  context: "Occasion",
+  habit: "Habit",
+  gate: "Route",
+  night: "Night",
+  occupied: "Occupied",
+  loiter: "Lingering",
+  fallback: "Guess",
+  order: "Guess",
+  no_match: "No match",
+};
+
 const UNKNOWN_STATES = ["unknown", "unavailable", "", "none"];
 
 class PersonPresenceCard extends HTMLElement {
@@ -82,19 +105,32 @@ class PersonPresenceCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = undefined;
     this._hass = undefined;
-    this._watched = [];
-    this._snapshot = [];
+    this._snapshot = null;
+  }
+
+  // The people to show: the configured list, or every person entity for `auto`.
+  _people() {
+    const people = this._config.people;
+    if (people !== "auto") return people;
+    const states = this._hass ? this._hass.states : {};
+    return Object.keys(states)
+      .filter((id) => id.startsWith("person."))
+      .sort()
+      .map((entity) => ({ entity }));
   }
 
   setConfig(config) {
-    if (!config || !Array.isArray(config.people) || config.people.length === 0) {
-      throw new Error("person-presence-card: 'people' must list at least one person.");
+    const auto = config && config.people === "auto";
+    if (!config || (!auto && (!Array.isArray(config.people) || config.people.length === 0))) {
+      throw new Error("person-presence-card: 'people' must list at least one person, or be 'auto'.");
     }
-    config.people.forEach((p, i) => {
-      if (!p || typeof p.entity !== "string" || !p.entity) {
-        throw new Error(`person-presence-card: people[${i}] needs an 'entity'.`);
-      }
-    });
+    if (!auto) {
+      config.people.forEach((p, i) => {
+        if (!p || typeof p.entity !== "string" || !p.entity) {
+          throw new Error(`person-presence-card: people[${i}] needs an 'entity'.`);
+        }
+      });
+    }
     if (config.layout && !["vertical", "horizontal"].includes(config.layout)) {
       throw new Error("person-presence-card: 'layout' must be vertical or horizontal.");
     }
@@ -112,8 +148,8 @@ class PersonPresenceCard extends HTMLElement {
       show: true,
       attribute: "confidence",
       basis_attribute: "basis",
-      basis_labels: {},
       ...(config.confidence || {}),
+      basis_labels: { ...DEFAULT_BASIS_LABELS, ...((config.confidence || {}).basis_labels || {}) },
       thresholds: { high: 80, medium: 50, ...((config.confidence || {}).thresholds || {}) },
     };
     const colors = {
@@ -130,12 +166,7 @@ class PersonPresenceCard extends HTMLElement {
     };
 
     this._config = { ...DEFAULTS, ...config, confidence, colors, away };
-    this._watched = [];
-    this._config.people.forEach((p) => {
-      this._watched.push(p.entity);
-      if (p.room) this._watched.push(p.room);
-    });
-    this._snapshot = [];
+    this._snapshot = null;
     this._build();
     if (this._hass) this._update();
   }
@@ -148,6 +179,7 @@ class PersonPresenceCard extends HTMLElement {
     // the entities this card shows (or a zone it may name) changed.
     const next = this._collect();
     if (
+      this._snapshot &&
       next.length === this._snapshot.length &&
       next.every((s, i) => s === this._snapshot[i])
     ) {
@@ -170,7 +202,8 @@ class PersonPresenceCard extends HTMLElement {
     if (this._horizontal()) {
       return title + (this._show("show_name") || this._show("show_room") ? 2 : 1);
     }
-    return (this._config?.people.length || 1) + title;
+    const n = this._config && this._hass ? this._people().length : Array.isArray(this._config?.people) ? this._config.people.length : 0;
+    return (n || 1) + title;
   }
 
   getCardSize() {
@@ -184,9 +217,13 @@ class PersonPresenceCard extends HTMLElement {
 
   _collect() {
     const states = this._hass ? this._hass.states : {};
-    const out = this._watched.map((id) => states[id]);
+    const out = [];
+    this._people().forEach((p) => {
+      out.push(states[p.entity]);
+      if (p.room) out.push(states[p.room]);
+    });
     // Zone entities supply friendly names for people who are in a zone.
-    this._config.people.forEach((p) => {
+    this._people().forEach((p) => {
       const person = states[p.entity];
       out.push(person ? states[`zone.${person.state}`] : undefined);
     });
@@ -457,7 +494,7 @@ class PersonPresenceCard extends HTMLElement {
   _update() {
     const c = this._config;
     const list = this.shadowRoot.querySelector(".list");
-    let items = c.people.map((p) => this._describe(p));
+    let items = this._people().map((p) => this._describe(p));
     if (c.only_home) items = items.filter((item) => item.kind === "home");
     items = this._sorted(items);
     // A filtered-down card with nobody to show takes no space.
@@ -602,7 +639,7 @@ class PersonPresenceCard extends HTMLElement {
   // sensor (falling back to the person when the row has none).
   _moreInfoTarget(personId) {
     if (this._config.more_info_entity === "room") {
-      const entry = this._config.people.find((p) => p.entity === personId);
+      const entry = this._people().find((p) => p.entity === personId);
       if (entry && entry.room) return entry.room;
     }
     return personId;

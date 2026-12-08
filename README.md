@@ -5,6 +5,13 @@ and, when home, which room, with an optional room-detection confidence line.
 It works with any sensor whose state is a room name, and uses the sensor's
 `confidence` and `basis` attributes when it has them.
 
+It is made to go with the
+[UniFi Room Presence](https://github.com/wmandra/unifi_room_presence)
+integration, which places each person in a room from their phone's Wi-Fi and
+your occupancy sensors, and gives every phone a Room sensor with those
+attributes. Its companion card for rooms is the
+[Room Presence Card](https://github.com/wmandra/lovelace-room-presence-card).
+
 > **Status:** early release. Options may change between versions.
 
 ## Features
@@ -81,7 +88,7 @@ tap_action:
 | Option | Default | Description |
 | --- | --- | --- |
 | `title` | none | Heading shown above the list. |
-| `people` | required | List of people (see below). |
+| `people` | required | List of people (see below), or `auto` to list every `person` entity (YAML only; rows have no room sensor, so they show only home or away). |
 | `layout` | `vertical` | `vertical` (one row per person) or `horizontal` (avatars side by side, wrapping when narrow). |
 | `only_home` | `false` | List only people who are home. The card takes no space when nobody is. |
 | `show_name` | vertical `true`, horizontal `false` | Show the person's name. |
@@ -97,7 +104,7 @@ tap_action:
 | `confidence.show` | `true` | Show the confidence line. Hidden per row when the sensor has no such attribute. |
 | `confidence.attribute` | `confidence` | Attribute holding a 0-100 value. |
 | `confidence.basis_attribute` | `basis` | Attribute naming how the room was decided. |
-| `confidence.basis_labels` | `{}` | Rename basis values, for example `sensor: Motion`. |
+| `confidence.basis_labels` | built-in labels | Rename basis values, for example `sensor: Motion`. These replace the built-in label of that basis only (see "Room sensor"). |
 | `confidence.thresholds` | `{high: 80, medium: 50}` | Levels at or above `high` are high, at or above `medium` are medium, the rest low. |
 | `more_info_entity` | `person` | What a `more-info` action opens: `person`, or `room` for the person's room sensor (rows without a room sensor open the person). |
 | `tap_action` | `more-info` | Standard action. |
@@ -151,6 +158,20 @@ colors:
 The room sensor can be anything. Its state is shown as the room. If it also has
 a numeric `confidence` attribute (0-100) and a `basis` attribute, the card shows
 them under the room. Rows for people who are not home never show a room.
+
+A basis with no label is shown as it is. The UniFi Room Presence integration's
+bases have short built-in labels, which `confidence.basis_labels` can replace one
+by one:
+
+| Basis | Label | Basis | Label |
+| --- | --- | --- | --- |
+| `face` | Face ID | `habit` | Habit |
+| `radio` | Wi-Fi band | `gate` | Route |
+| `sensor`, `claim` | Sensor | `night` | Night |
+| `single` | Solo | `occupied` | Occupied |
+| `pruned` | Wi-Fi + sensors | `loiter` | Lingering |
+| `hints` | Activity | `fallback`, `order` | Guess |
+| `context` | Occasion | `no_match` | No match |
 
 ## Development
 
