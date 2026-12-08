@@ -78,6 +78,13 @@ EVALUATE = """async()=>{
   out.only_home=[qa(e,'.row').length,e.style.display];
   e=mk({only_home:true,people:[{entity:'person.b'}]});
   out.only_home_empty=e.style.display;
+  const keep=mk({only_home:true,hide_when_empty:false,title:'Home',people:[{entity:'person.b'}]});
+  out.keep_empty=[keep.style.display,q(keep,'.empty').hidden,q(keep,'.empty').textContent,qa(keep,'.row').length];
+  const custom=mk({only_home:true,hide_when_empty:false,empty_text:'All out',people:[{entity:'person.b'}]});
+  out.keep_custom=q(custom,'.empty').textContent;
+  keep.hass={states:{...states,'person.b':S('home',{friendly_name:'Bo'})},locale:{language:'en'}};
+  out.keep_back=[keep.style.display,q(keep,'.empty').hidden,qa(keep,'.row').length];
+  out.not_only_home_no_text=q(mk({hide_when_empty:false,people:[{entity:'person.b'}]}),'.empty').hidden;
   e.hass={states:{...states,'person.b':S('home',{friendly_name:'Bo'})},locale:{language:'en'}};
   out.only_home_back=[qa(e,'.row').length,e.style.display];
   out.h_grid=mk({layout:'horizontal'}).getGridOptions().rows;
@@ -172,6 +179,10 @@ async def main():
     t("vertical can hide name", o["v_hide_name"], "none")
     t("only_home filters", o["only_home"], [1, ""])
     t("only_home hides empty card", o["only_home_empty"], "none")
+    t("hide_when_empty false keeps the card with the empty text", o["keep_empty"], ["", False, "Nobody home", 0])
+    t("empty_text can be set", o["keep_custom"], "All out")
+    t("the empty text goes when someone is home", o["keep_back"], ["", True, 1])
+    t("empty text only with only_home", o["not_only_home_no_text"], True)
     t("only_home reappears", o["only_home_back"], [1, ""])
     t("horizontal card size", [o["h_grid"], o["h_grid_avatars"]], [1, 2])
     t("bad layout", o["bad_layout"], "error")

@@ -90,7 +90,9 @@ tap_action:
 | `title` | none | Heading shown above the list. |
 | `people` | required | List of people (see below), or `auto` to list every `person` entity (YAML only; rows have no room sensor, so they show only home or away). |
 | `layout` | `vertical` | `vertical` (one row per person) or `horizontal` (avatars side by side, wrapping when narrow). |
-| `only_home` | `false` | List only people who are home. The card takes no space when nobody is. |
+| `only_home` | `false` | List only people who are home. With `hide_when_empty` on (the default) the card takes no space when nobody is. |
+| `hide_when_empty` | `true` | Only with `only_home`. Set `false` to keep the card on the dashboard when nobody is home, showing its title and `empty_text`. |
+| `empty_text` | `Nobody home` | The text shown when `only_home` is on, nobody is home and `hide_when_empty` is `false`. |
 | `show_name` | vertical `true`, horizontal `false` | Show the person's name. |
 | `show_room` | vertical `true`, horizontal `false` | Show the room, status and confidence text. |
 | `sort` | `config` | `config` (as listed), `home_first`, or `name`. |

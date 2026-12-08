@@ -11,6 +11,8 @@
 //       icon: mdi:account                # optional icon (avatar: icon, or no picture)
 //   layout: vertical                     # vertical (list) | horizontal (avatars in a row)
 //   only_home: false                     # list only people who are home
+//   hide_when_empty: true                # with only_home: hide the card when nobody is home
+//   empty_text: Nobody home              # shown instead when hide_when_empty is false
 //   show_name: true                      # default: true vertical, false horizontal
 //   show_room: true                      # default: true vertical, false horizontal
 //   sort: config                         # config | home_first | name
@@ -48,6 +50,8 @@ const DEFAULTS = {
   people: [],
   layout: "vertical",
   only_home: false,
+  hide_when_empty: true,
+  empty_text: "Nobody home",
   sort: "config",
   capitalize_room: true,
   room_attribute: null,
@@ -339,6 +343,8 @@ class PersonPresenceCard extends HTMLElement {
           color: ${this._color(c.colors.secondary)};
         }
         .sub:empty { display: none; }
+        .empty { padding: 8px 16px; color: ${this._color(c.colors.secondary)}; }
+        .empty[hidden] { display: none; }
         ${this._show("show_name") ? "" : ".name { display: none; }"}
         ${this._show("show_room") ? "" : ".status { display: none; }"}
         ${
@@ -367,6 +373,7 @@ class PersonPresenceCard extends HTMLElement {
       <ha-card>
         ${c.title ? `<div class="title"></div>` : ""}
         <div class="list"></div>
+        <div class="empty" hidden></div>
       </ha-card>`;
     if (c.title) this.shadowRoot.querySelector(".title").textContent = c.title;
     this._rows = new Map();
@@ -498,8 +505,13 @@ class PersonPresenceCard extends HTMLElement {
     let items = this._people().map((p) => this._describe(p));
     if (c.only_home) items = items.filter((item) => item.kind === "home");
     items = this._sorted(items);
-    // A filtered-down card with nobody to show takes no space.
-    this.style.display = items.length === 0 && c.only_home ? "none" : "";
+    // A filtered-down card with nobody to show takes no space, unless
+    // hide_when_empty is false: then it stays, with the empty text.
+    const nobody = items.length === 0 && c.only_home;
+    this.style.display = nobody && c.hide_when_empty !== false ? "none" : "";
+    const empty = this.shadowRoot.querySelector(".empty");
+    empty.textContent = c.empty_text ?? "";
+    empty.hidden = !nobody;
 
     // Keep each row's element across updates; only reorder and refill.
     const seen = new Set();
@@ -721,6 +733,8 @@ class PersonPresenceCard extends HTMLElement {
               },
             },
             { name: "only_home", selector: { boolean: {} } },
+            { name: "hide_when_empty", selector: { boolean: {} } },
+            { name: "empty_text", selector: { text: {} } },
             { name: "show_name", selector: { boolean: {} } },
             { name: "show_room", selector: { boolean: {} } },
             {
