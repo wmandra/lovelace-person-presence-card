@@ -45,7 +45,7 @@ EVALUATE = """async()=>{
   out.conf_hidden=q(mk({confidence:{show:false}}),'.row .sub').textContent;
   out.conf_missing=q(mk({people:[{entity:'person.a',room:'sensor.rb'}]},{...states,'sensor.rb':S('kitchen')}),'.sub').textContent;
   out.basis_label=q(mk({confidence:{basis_labels:{sensor:'Motion'}}}),'.sub').textContent;
-  out.default_labels=['face','radio','sensor','claim','single','pruned','hints','context','habit','gate','night','occupied','loiter','fallback','order','no_match','mystery'].map(b=>q(mk({people:[{entity:'person.a',room:'sensor.ra'}]},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:b})}),'.sub').textContent.split(' · ')[1]);
+  out.default_labels=['face','radio','sensor','claim','single','pruned','hints','context','habit','gate','night','occupied','loiter','fallback','order','no_match','sighting','manual','garage_cam','mystery'].map(b=>q(mk({people:[{entity:'person.a',room:'sensor.ra'}]},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:b})}),'.sub').textContent.split(' · ')[1]);
   out.label_override=q(mk({people:[{entity:'person.a',room:'sensor.ra'}],confidence:{basis_labels:{habit:'Routine'}}},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:'habit'})}),'.sub').textContent;
   out.label_keeps_others=q(mk({people:[{entity:'person.a',room:'sensor.ra'}],confidence:{basis_labels:{habit:'Routine'}}},{...states,'sensor.ra':S('kitchen',{confidence:70,basis:'face'})}),'.sub').textContent;
   out.auto=(()=>{const x=mk({people:'auto'});return qa(x,'.name').map(n=>n.textContent)})();
@@ -147,8 +147,8 @@ async def main():
     t("confidence hidden", o["conf_hidden"], "")
     t("confidence missing attribute", o["conf_missing"], "")
     t("basis labels", o["basis_label"], "92% · Motion")
-    t("default basis labels", o["default_labels"], ["Face ID", "Wi-Fi band", "Sensor", "Sensor", "Solo", "Wi-Fi + sensors", "Activity", "Occasion", "Habit", "Route", "Night", "Occupied", "Lingering", "Guess", "Guess", "No match", "mystery"])
-    t("a configured label replaces one built-in", [o["label_override"].endswith("Routine"), o["label_keeps_others"].endswith("Face ID")], [True, True])
+    t("default basis labels", o["default_labels"], ["Face", "Radio", "Sensor", "Single occupancy", "Only option", "Narrowed", "Activity", "Occasion", "Habit", "Blocked", "Night", "Occupied", "Lingering", "Guess", "Guess", "No match", "Sighting", "Manual", "Garage cam", "Mystery"])
+    t("a configured label replaces one built-in", [o["label_override"].endswith("Routine"), o["label_keeps_others"].endswith("Face")], [True, True])
     t("people auto lists every person entity", o["auto"], ["Alex", "Bo", "Cy", "Di"])
     t("people auto rows", o["auto_rows"], ["home", "zone", "away", "unknown"])
     t("people auto follows new people", o["auto_update"], [4, 5, 5])

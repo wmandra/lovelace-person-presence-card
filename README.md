@@ -104,7 +104,7 @@ tap_action:
 | `confidence.show` | `true` | Show the confidence line. Hidden per row when the sensor has no such attribute. |
 | `confidence.attribute` | `confidence` | Attribute holding a 0-100 value. |
 | `confidence.basis_attribute` | `basis` | Attribute naming how the room was decided. |
-| `confidence.basis_labels` | built-in labels | Rename basis values, for example `sensor: Motion`. These replace the built-in label of that basis only (see "Room sensor"). |
+| `confidence.basis_labels` | built-in labels | Rename basis values, for example `sensor: Motion`. Each replaces the label of that basis only (see "Room sensor"). |
 | `confidence.thresholds` | `{high: 80, medium: 50}` | Levels at or above `high` are high, at or above `medium` are medium, the rest low. |
 | `more_info_entity` | `person` | What a `more-info` action opens: `person`, or `room` for the person's room sensor (rows without a room sensor open the person). |
 | `tap_action` | `more-info` | Standard action. |
@@ -159,19 +159,19 @@ The room sensor can be anything. Its state is shown as the room. If it also has
 a numeric `confidence` attribute (0-100) and a `basis` attribute, the card shows
 them under the room. Rows for people who are not home never show a room.
 
-A basis with no label is shown as it is. The UniFi Room Presence integration's
-bases have short built-in labels, which `confidence.basis_labels` can replace one
-by one:
+A basis with no label is shown with underscores as spaces and a capital first
+letter (`sensor` is "Sensor", `no_match` is "No match", `garage_cam` is
+"Garage cam"), so a source you define in the integration needs no card
+configuration. A few of the bases the UniFi Room Presence integration reports
+have a clearer built-in label, and `confidence.basis_labels` can replace any
+label, built-in or not, one basis at a time:
 
 | Basis | Label | Basis | Label |
 | --- | --- | --- | --- |
-| `face` | Face ID | `habit` | Habit |
-| `radio` | Wi-Fi band | `gate` | Route |
-| `sensor`, `claim` | Sensor | `night` | Night |
-| `single` | Solo | `occupied` | Occupied |
-| `pruned` | Wi-Fi + sensors | `loiter` | Lingering |
-| `hints` | Activity | `fallback`, `order` | Guess |
-| `context` | Occasion | `no_match` | No match |
+| `claim` | Single occupancy | `context` | Occasion |
+| `single` | Only option | `loiter` | Lingering |
+| `pruned` | Narrowed | `fallback`, `order` | Guess |
+| `gate` | Blocked | `hints` | Activity |
 
 ## Development
 

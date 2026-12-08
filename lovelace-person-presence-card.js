@@ -26,7 +26,7 @@
 //     show: true                         # hidden per row when the attribute is missing
 //     attribute: confidence              # 0-100
 //     basis_attribute: basis
-//     basis_labels: { sensor: Motion }   # replaces the built-in label of a basis
+//     basis_labels: { sensor: Motion }   # replaces the label of a basis
 //     thresholds: { high: 80, medium: 50 }
 //   more_info_entity: person             # person | room: what a more-info action opens
 //   tap_action: { action: more-info }    # also hold_action, double_tap_action
@@ -77,25 +77,26 @@ const DEFAULT_COLORS = {
   secondary: "var(--secondary-text-color)",
 };
 
-// Short labels for the bases the UniFi Room Presence integration reports.
+// Labels for the bases the UniFi Room Presence integration reports, where
+// the plain name is not clear enough. Any other basis is shown with its
+// underscores as spaces and a capital first letter (sensor -> Sensor,
+// no_match -> No match, a configured source garage_cam -> Garage cam).
 const DEFAULT_BASIS_LABELS = {
-  face: "Face ID",
-  radio: "Wi-Fi band",
-  sensor: "Sensor",
-  claim: "Sensor",
-  single: "Solo",
-  pruned: "Wi-Fi + sensors",
+  claim: "Single occupancy",
+  single: "Only option",
+  pruned: "Narrowed",
+  gate: "Blocked",
   hints: "Activity",
   context: "Occasion",
-  habit: "Habit",
-  gate: "Route",
-  night: "Night",
-  occupied: "Occupied",
   loiter: "Lingering",
   fallback: "Guess",
   order: "Guess",
-  no_match: "No match",
 };
+
+function prettyBasis(raw) {
+  const text = String(raw).replace(/_/g, " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const UNKNOWN_STATES = ["unknown", "unavailable", "", "none"];
 
@@ -449,7 +450,7 @@ class PersonPresenceCard extends HTMLElement {
           const basisRaw = re.attributes?.[c.confidence.basis_attribute];
           let basis = "";
           if (basisRaw !== undefined && basisRaw !== null && basisRaw !== "") {
-            basis = c.confidence.basis_labels[basisRaw] ?? String(basisRaw);
+            basis = c.confidence.basis_labels[basisRaw] ?? prettyBasis(basisRaw);
           }
           result.conf = {
             text: `${Math.round(value)}%${basis ? ` · ${basis}` : ""}`,
