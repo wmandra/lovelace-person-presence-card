@@ -21,12 +21,14 @@ attributes. Its companion card for rooms is the
   with an option to list only people who are home.
 - Status ring colors for home, away, in another zone and unknown.
 - Away and zone rows show the zone name and when the person got there.
-- Optional confidence line under the room (`92% · sensor`), colored by level.
+- Optional small lines under the name and under the room, each set to nothing,
+  the room's activity (`Watching TV`) or the detection confidence
+  (`92% · sensor`, colored by level).
 - Sorting: as listed, home first, or by name.
 - Colors accept CSS values or bare theme names (`red`, `primary`, `green`).
 - Follows the theme; no card_mod needed.
 - Card-level tap, hold and double-tap actions (more-info by default).
-- Visual editor support in the dashboard card editor.
+- Visual editor support in the dashboard card editor; it shows the default of every option you have not set.
 
 ## Installation
 
@@ -103,7 +105,10 @@ tap_action:
 | `ring` | `true` | Draw the status ring around the avatar. |
 | `away.show_since` | `true` | Show "since 2:41 PM" for people who are not home. |
 | `away.labels` | `{not_home: Away}` | Text per person state, for example `work: At work`. Other zones use the zone's name. |
-| `confidence.show` | `true` | Show the confidence line. Hidden per row when the sensor has no such attribute. |
+| `name_secondary` | `none` | The small line under the person's name: `none`, `activity` or `confidence`. Only for people who are home; hidden with the name. |
+| `room_secondary` | `confidence` | The small line under the room: `none`, `activity` or `confidence`. Rows for people who are away keep their "since" line. |
+| `activity.sensors` | none | The Activity sensor of a room, by room name, for example `{living room: sensor.living_room_activity}` (YAML only). Only needed when the room is not found automatically (see "Activity"). |
+| `confidence.show` | `true` | Older option. With `false` and no `room_secondary`, the line under the room is `none`. Ignored when `room_secondary` is set. |
 | `confidence.attribute` | `confidence` | Attribute holding a 0-100 value. |
 | `confidence.basis_attribute` | `basis` | Attribute naming how the room was decided. |
 | `confidence.basis_labels` | built-in labels | Rename basis values, for example `sensor: Motion`. Each replaces the label of that basis only (see "Room sensor"). |
@@ -174,6 +179,24 @@ label, built-in or not, one basis at a time:
 | `single` | Only option | `loiter` | Lingering |
 | `pruned` | Narrowed | `fallback`, `order` | Guess |
 | `gate` | Blocked | `hints` | Activity |
+
+## Activity
+
+The activity of a room is the state of the room's *Activity* sensor from the
+[UniFi Room Presence](https://github.com/wmandra/unifi_room_presence) integration
+(0.3.8 or later; the sensor exists for rooms that set `activity_attribute`). The
+card finds it by the name of the room: the device that holds the sensor has the
+room's name, and the room sensor's state is that name (case and underscores do
+not matter). A room without an Activity sensor, or with an unknown or empty one,
+shows nothing on that line. For rooms the integration does not provide, name the
+sensor in `activity.sensors`.
+
+```yaml
+type: custom:person-presence-card
+people: [...]
+name_secondary: activity     # "Watching TV" under the name
+room_secondary: confidence   # the default
+```
 
 ## Development
 

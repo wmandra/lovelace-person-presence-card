@@ -24,8 +24,12 @@
 //   avatar: picture                      # picture | icon | none
 //   avatar_size: 40                      # px
 //   ring: true                           # status ring around the avatar
+//   name_secondary: none                 # small line under the name: none | activity | confidence
+//   room_secondary: confidence           # small line under the room: none | activity | confidence
+//   activity:
+//     sensors: { living room: sensor.x } # optional: the Activity sensor of a room, by room name
 //   confidence:
-//     show: true                         # hidden per row when the attribute is missing
+//     show: true                         # older option: false makes room_secondary default to none
 //     attribute: confidence              # 0-100
 //     basis_attribute: basis
 //     basis_labels: { sensor: Motion }   # replaces the label of a basis
@@ -38,6 +42,10 @@
 //     name: null
 //     room: null
 //     secondary: null
+//
+// The activity of a room is the state of its Activity sensor from the UniFi Room
+// Presence integration (found on the room's device, by the room name), or the
+// sensor named in `activity.sensors`.
 //
 // The room sensor may expose `confidence` (0-100) and `basis` attributes; both
 // are optional. The bases of the UniFi Room Presence integration have short
@@ -59,6 +67,7 @@ const DEFAULTS = {
   avatar_size: 40,
   ring: true,
   more_info_entity: "person",
+  name_secondary: "none",
   tap_action: { action: "more-info" },
   hold_action: { action: "none" },
   double_tap_action: { action: "none" },
@@ -101,6 +110,8 @@ function prettyBasis(raw) {
   const text = String(raw).replace(/_/g, " ").trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+const SECONDARY = ["none", "activity", "confidence"];
 
 const UNKNOWN_STATES = ["unknown", "unavailable", "", "none"];
 
@@ -145,6 +156,11 @@ class PersonPresenceCard extends HTMLElement {
     if (config.more_info_entity && !["person", "room"].includes(config.more_info_entity)) {
       throw new Error("person-presence-card: 'more_info_entity' must be person or room.");
     }
+    ["name_secondary", "room_secondary"].forEach((key) => {
+      if (config[key] && !SECONDARY.includes(config[key])) {
+        throw new Error(`person-presence-card: '${key}' must be none, activity or confidence.`);
+      }
+    });
     if (config.avatar && !["picture", "icon", "none"].includes(config.avatar)) {
       throw new Error("person-presence-card: 'avatar' must be picture, icon or none.");
     }
@@ -170,7 +186,13 @@ class PersonPresenceCard extends HTMLElement {
       labels: { not_home: "Away", ...((config.away || {}).labels || {}) },
     };
 
-    this._config = { ...DEFAULTS, ...config, confidence, colors, away };
+    const activity = {
+      ...(config.activity || {}),
+      sensors: { ...((config.activity || {}).sensors || {}) },
+    };
+    const room_secondary = config.room_secondary || (confidence.show === false ? "none" : "confidence");
+
+    this._config = { ...DEFAULTS, ...config, room_secondary, confidence, colors, away, activity };
     this._snapshot = null;
     this._build();
     if (this._hass) this._update();
@@ -227,6 +249,13 @@ class PersonPresenceCard extends HTMLElement {
       out.push(states[p.entity]);
       if (p.room) out.push(states[p.room]);
     });
+    // The Activity sensor of each person's room, when a line shows it.
+    if (this._usesActivity()) {
+      this._people().forEach((p) => {
+        const room = this._roomValue(p);
+        out.push(room ? states[this._activityEntity(room)] : undefined);
+      });
+    }
     // Zone entities supply friendly names for people who are in a zone.
     this._people().forEach((p) => {
       const person = states[p.entity];
@@ -313,6 +342,7 @@ class PersonPresenceCard extends HTMLElement {
           --mdc-icon-size: ${Math.round(size * 0.6)}px;
         }
         .row.away .pic { filter: grayscale(0.6); opacity: 0.8; }
+        .who { min-width: 0; }
         .name {
           min-width: 0;
           font-size: 16px;
@@ -333,7 +363,7 @@ class PersonPresenceCard extends HTMLElement {
           color: ${this._color(c.colors.room)};
         }
         .row.away .main, .row.unknown .main { color: ${this._color(c.colors.secondary)}; }
-        .sub {
+        .sub, .name-sub {
           font-size: 12px;
           line-height: 1.3;
           margin-top: 1px;
@@ -342,10 +372,11 @@ class PersonPresenceCard extends HTMLElement {
           text-overflow: ellipsis;
           color: ${this._color(c.colors.secondary)};
         }
-        .sub:empty { display: none; }
+        .sub:empty, .name-sub:empty { display: none; }
+        .name-sub { text-align: left; }
         .empty { padding: 8px 16px; color: ${this._color(c.colors.secondary)}; }
         .empty[hidden] { display: none; }
-        ${this._show("show_name") ? "" : ".name { display: none; }"}
+        ${this._show("show_name") ? "" : ".who, .name, .name-sub { display: none; }"}
         ${this._show("show_room") ? "" : ".status { display: none; }"}
         ${
           this._horizontal()
@@ -364,9 +395,11 @@ class PersonPresenceCard extends HTMLElement {
           text-align: center;
         }
         .row .name { font-size: 14px; max-width: 100%; }
+        .who { max-width: 100%; }
+        .name-sub { text-align: center; }
         .status { text-align: center; max-width: 100%; }
         .main { font-size: 13px; }
-        .sub { font-size: 11px; }`
+        .sub, .name-sub { font-size: 11px; }`
             : ""
         }
       </style>
@@ -401,6 +434,58 @@ class PersonPresenceCard extends HTMLElement {
     return `${new Intl.DateTimeFormat(language, { month: "short", day: "numeric" }).format(d)} ${time}`;
   }
 
+  _usesActivity() {
+    const c = this._config;
+    return c.name_secondary === "activity" || c.room_secondary === "activity";
+  }
+
+  // The raw room value of a person's room sensor, or undefined.
+  _roomValue(person) {
+    const c = this._config;
+    const re = person.room ? this._hass?.states[person.room] : undefined;
+    if (!re) return undefined;
+    const value = c.room_attribute ? re.attributes?.[c.room_attribute] : re.state;
+    if (value === undefined || value === null || UNKNOWN_STATES.includes(String(value).toLowerCase())) return undefined;
+    if (String(value).toLowerCase() === "not_home") return undefined;
+    return value;
+  }
+
+  static _roomKey(value) {
+    return String(value).replace(/_/g, " ").trim().toLowerCase();
+  }
+
+  // The entity id of a room's Activity sensor: `activity.sensors` first, then
+  // the Activity sensor of the integration on the device named like the room.
+  _activityEntity(room) {
+    const key = PersonPresenceCard._roomKey(room);
+    const sensors = this._config.activity.sensors;
+    const named = Object.keys(sensors).find((k) => PersonPresenceCard._roomKey(k) === key);
+    if (named) return sensors[named];
+    const h = this._hass;
+    if (!h?.entities || !h?.devices) return undefined;
+    if (this._activityIndexFor !== h.entities || this._activityDevices !== h.devices) {
+      this._activityIndexFor = h.entities;
+      this._activityDevices = h.devices;
+      this._activityIndex = new Map();
+      Object.values(h.entities).forEach((e) => {
+        if (e.platform !== "unifi_room_presence" || e.translation_key !== "room_activity") return;
+        const device = h.devices[e.device_id];
+        const name = device && (device.name_by_user || device.name);
+        if (name) this._activityIndex.set(PersonPresenceCard._roomKey(name), e.entity_id);
+      });
+    }
+    return this._activityIndex.get(key);
+  }
+
+  _activityText(person) {
+    const room = this._roomValue(person);
+    if (!room) return "";
+    const entity = this._activityEntity(room);
+    const state = entity ? this._hass.states[entity] : undefined;
+    if (!state || UNKNOWN_STATES.includes(String(state.state).toLowerCase())) return "";
+    return String(state.state);
+  }
+
   _prettyRoom(value) {
     const text = String(value);
     if (!this._config.capitalize_room) return text;
@@ -424,6 +509,7 @@ class PersonPresenceCard extends HTMLElement {
       main: "Unknown",
       since: "",
       conf: null,
+      activity: "",
       picture: pe?.attributes?.entity_picture || "",
       icon: person.icon || pe?.attributes?.icon || "mdi:account",
     };
@@ -448,7 +534,8 @@ class PersonPresenceCard extends HTMLElement {
       } else {
         result.main = this._prettyRoom(roomValue);
       }
-      if (re && c.confidence.show !== false && result.main !== "Unknown") {
+      if (result.main !== "Unknown" && this._usesActivity()) result.activity = this._activityText(person);
+      if (re && result.main !== "Unknown" && (c.name_secondary === "confidence" || c.room_secondary === "confidence")) {
         const raw = re.attributes?.[c.confidence.attribute];
         const value = Number(raw);
         if (raw !== undefined && raw !== null && raw !== "" && !isNaN(value)) {
@@ -544,7 +631,7 @@ class PersonPresenceCard extends HTMLElement {
     row.dataset.entity = id;
     row.innerHTML = `
       <div class="avatar"></div>
-      <div class="name"></div>
+      <div class="who"><div class="name"></div><div class="name-sub"></div></div>
       <div class="status"><div class="main"></div><div class="sub"></div></div>`;
     this._bindActions(row, id);
     return { el: row };
@@ -582,15 +669,22 @@ class PersonPresenceCard extends HTMLElement {
     row.querySelector(".name").textContent = item.name;
     row.querySelector(".main").textContent = item.main;
 
+    const fillLine = (el, choice) => {
+      el.style.color = "";
+      el.textContent = "";
+      if (item.kind !== "home") return false;
+      if (choice === "confidence" && item.conf) {
+        el.textContent = item.conf.text;
+        el.style.color = this._color(c.colors.confidence[item.conf.tier]);
+      } else if (choice === "activity" && item.activity) {
+        el.textContent = item.activity;
+      }
+      return true;
+    };
+    fillLine(row.querySelector(".name-sub"), c.name_secondary);
     const sub = row.querySelector(".sub");
-    sub.style.color = "";
-    if (item.kind === "home" && item.conf) {
-      sub.textContent = item.conf.text;
-      sub.style.color = this._color(c.colors.confidence[item.conf.tier]);
-    } else if ((item.kind === "away" || item.kind === "zone") && item.since) {
+    if (!fillLine(sub, c.room_secondary) && item.since) {
       sub.textContent = `since ${item.since}`;
-    } else {
-      sub.textContent = "";
     }
   }
 
@@ -692,141 +786,8 @@ class PersonPresenceCard extends HTMLElement {
     }
   }
 
-  static getConfigForm() {
-    const actions = (name) => ({
-      name,
-      selector: { ui_action: {} },
-    });
-    return {
-      schema: [
-        { name: "title", selector: { text: {} } },
-        {
-          name: "people",
-          required: true,
-          selector: {
-            object: {
-              multiple: true,
-              label_field: "entity",
-              fields: {
-                entity: { required: true, label: "Person", selector: { entity: { domain: "person" } } },
-                room: { label: "Room sensor", selector: { entity: { domain: "sensor" } } },
-                name: { label: "Name", selector: { text: {} } },
-                icon: { label: "Icon", selector: { icon: {} } },
-              },
-            },
-          },
-        },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            {
-              name: "layout",
-              selector: {
-                select: {
-                  mode: "dropdown",
-                  options: [
-                    { value: "vertical", label: "Vertical (list)" },
-                    { value: "horizontal", label: "Horizontal (row)" },
-                  ],
-                },
-              },
-            },
-            { name: "only_home", selector: { boolean: {} } },
-            { name: "hide_when_empty", selector: { boolean: {} } },
-            { name: "empty_text", selector: { text: {} } },
-            { name: "show_name", selector: { boolean: {} } },
-            { name: "show_room", selector: { boolean: {} } },
-            {
-              name: "sort",
-              selector: {
-                select: {
-                  mode: "dropdown",
-                  options: [
-                    { value: "config", label: "As listed" },
-                    { value: "home_first", label: "Home first" },
-                    { value: "name", label: "Name" },
-                  ],
-                },
-              },
-            },
-            {
-              name: "avatar",
-              selector: {
-                select: {
-                  mode: "dropdown",
-                  options: [
-                    { value: "picture", label: "Picture" },
-                    { value: "icon", label: "Icon" },
-                    { value: "none", label: "None" },
-                  ],
-                },
-              },
-            },
-            {
-              name: "more_info_entity",
-              selector: {
-                select: {
-                  mode: "dropdown",
-                  options: [
-                    { value: "person", label: "Person" },
-                    { value: "room", label: "Room sensor" },
-                  ],
-                },
-              },
-            },
-            { name: "avatar_size", selector: { number: { min: 24, max: 96, mode: "box", unit_of_measurement: "px" } } },
-            { name: "ring", selector: { boolean: {} } },
-            { name: "capitalize_room", selector: { boolean: {} } },
-          ],
-        },
-        {
-          type: "expandable",
-          name: "confidence",
-          title: "Confidence line",
-          schema: [
-            { name: "show", selector: { boolean: {} } },
-            { name: "attribute", selector: { text: {} } },
-            { name: "basis_attribute", selector: { text: {} } },
-          ],
-        },
-        {
-          type: "expandable",
-          name: "colors",
-          title: "Colors",
-          schema: [
-            {
-              type: "expandable",
-              name: "ring",
-              title: "Status ring",
-              schema: [
-                { name: "home", selector: { ui_color: {} } },
-                { name: "away", selector: { ui_color: {} } },
-                { name: "zone", selector: { ui_color: {} } },
-                { name: "unknown", selector: { ui_color: {} } },
-              ],
-            },
-            {
-              type: "expandable",
-              name: "confidence",
-              title: "Confidence text",
-              schema: [
-                { name: "high", selector: { ui_color: {} } },
-                { name: "medium", selector: { ui_color: {} } },
-                { name: "low", selector: { ui_color: {} } },
-              ],
-            },
-            { name: "name", selector: { ui_color: {} } },
-            { name: "room", selector: { ui_color: {} } },
-            { name: "secondary", selector: { ui_color: {} } },
-          ],
-        },
-        actions("tap_action"),
-        actions("hold_action"),
-        actions("double_tap_action"),
-      ],
-      computeLabel: (schema) => schema.name.replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase()),
-    };
+  static getConfigElement() {
+    return document.createElement("person-presence-card-editor");
   }
 
   static getStubConfig(hass) {
@@ -835,13 +796,277 @@ class PersonPresenceCard extends HTMLElement {
   }
 }
 
+// ---- visual editor ----
+// The editor shows the value each option has when the YAML leaves it out, and
+// writes only what the user changes.
+
+function effectiveConfig(config) {
+  const horizontal = config.layout === "horizontal";
+  const confidence = config.confidence || {};
+  const none = { action: "none" };
+  return {
+    ...config,
+    layout: config.layout ?? "vertical",
+    only_home: config.only_home ?? DEFAULTS.only_home,
+    hide_when_empty: config.hide_when_empty ?? DEFAULTS.hide_when_empty,
+    empty_text: config.empty_text ?? DEFAULTS.empty_text,
+    show_name: config.show_name ?? !horizontal,
+    show_room: config.show_room ?? !horizontal,
+    name_secondary: config.name_secondary ?? DEFAULTS.name_secondary,
+    room_secondary: config.room_secondary ?? (confidence.show === false ? "none" : "confidence"),
+    sort: config.sort ?? DEFAULTS.sort,
+    avatar: config.avatar ?? DEFAULTS.avatar,
+    avatar_size: config.avatar_size ?? DEFAULTS.avatar_size,
+    ring: config.ring ?? DEFAULTS.ring,
+    capitalize_room: config.capitalize_room ?? DEFAULTS.capitalize_room,
+    more_info_entity: config.more_info_entity ?? DEFAULTS.more_info_entity,
+    confidence: { attribute: "confidence", basis_attribute: "basis", ...confidence },
+    away: { show_since: true, ...(config.away || {}) },
+    tap_action: config.tap_action ?? DEFAULTS.tap_action,
+    hold_action: config.hold_action ?? none,
+    double_tap_action: config.double_tap_action ?? none,
+  };
+}
+
+function buildSchema(shown) {
+  const action = (name) => ({ name, selector: { ui_action: {} } });
+  const secondary = (name) => ({
+    name,
+    selector: {
+      select: {
+        mode: "dropdown",
+        options: [
+          { value: "none", label: "None" },
+          { value: "activity", label: "Activity" },
+          { value: "confidence", label: "Confidence" },
+        ],
+      },
+    },
+  });
+  return [
+    { name: "title", selector: { text: {} } },
+    {
+      name: "people",
+      required: true,
+      selector: {
+        object: {
+          multiple: true,
+          label_field: "entity",
+          fields: {
+            entity: { required: true, label: "Person", selector: { entity: { domain: "person" } } },
+            room: { label: "Room sensor", selector: { entity: { domain: "sensor" } } },
+            name: { label: "Name", selector: { text: {} } },
+            icon: { label: "Icon", selector: { icon: {} } },
+          },
+        },
+      },
+    },
+    {
+      type: "grid",
+      name: "",
+      schema: [
+        {
+          name: "layout",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "vertical", label: "Vertical (list)" },
+                { value: "horizontal", label: "Horizontal (row)" },
+              ],
+            },
+          },
+        },
+        { name: "only_home", selector: { boolean: {} } },
+        ...(shown.only_home
+          ? [
+              { name: "hide_when_empty", selector: { boolean: {} } },
+              { name: "empty_text", selector: { text: {} } },
+            ]
+          : []),
+        { name: "show_name", selector: { boolean: {} } },
+        { name: "show_room", selector: { boolean: {} } },
+        {
+          name: "sort",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "config", label: "As listed" },
+                { value: "home_first", label: "Home first" },
+                { value: "name", label: "Name" },
+              ],
+            },
+          },
+        },
+        {
+          name: "avatar",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "picture", label: "Picture" },
+                { value: "icon", label: "Icon" },
+                { value: "none", label: "None" },
+              ],
+            },
+          },
+        },
+        {
+          name: "more_info_entity",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "person", label: "Person" },
+                { value: "room", label: "Room sensor" },
+              ],
+            },
+          },
+        },
+        { name: "avatar_size", selector: { number: { min: 24, max: 96, mode: "box", unit_of_measurement: "px" } } },
+        { name: "ring", selector: { boolean: {} } },
+        { name: "capitalize_room", selector: { boolean: {} } },
+        secondary("name_secondary"),
+        secondary("room_secondary"),
+      ],
+    },
+    {
+      type: "expandable",
+      name: "confidence",
+      title: "Confidence source",
+      schema: [
+        { name: "attribute", selector: { text: {} } },
+        { name: "basis_attribute", selector: { text: {} } },
+      ],
+    },
+    {
+      type: "expandable",
+      name: "colors",
+      title: "Colors",
+      schema: [
+        {
+          type: "expandable",
+          name: "ring",
+          title: "Status ring",
+          schema: [
+            { name: "home", selector: { ui_color: {} } },
+            { name: "away", selector: { ui_color: {} } },
+            { name: "zone", selector: { ui_color: {} } },
+            { name: "unknown", selector: { ui_color: {} } },
+          ],
+        },
+        {
+          type: "expandable",
+          name: "confidence",
+          title: "Confidence text",
+          schema: [
+            { name: "high", selector: { ui_color: {} } },
+            { name: "medium", selector: { ui_color: {} } },
+            { name: "low", selector: { ui_color: {} } },
+          ],
+        },
+        { name: "name", selector: { ui_color: {} } },
+        { name: "room", selector: { ui_color: {} } },
+        { name: "secondary", selector: { ui_color: {} } },
+      ],
+    },
+    {
+      type: "expandable",
+      name: "away",
+      title: "Away",
+      schema: [{ name: "show_since", selector: { boolean: {} } }],
+    },
+    action("tap_action"),
+    action("hold_action"),
+    action("double_tap_action"),
+  ];
+}
+
+const EDITOR_LABELS = {
+  name_secondary: "Below name",
+  room_secondary: "Below room",
+  only_home: "Only people who are home",
+  more_info_entity: "More info opens",
+  show_since: "Show since",
+  avatar_size: "Avatar size",
+  basis_attribute: "Basis attribute",
+};
+
+const EDITOR_HELP = {
+  name_secondary: "A small line under the person's name. Activity is the room's Activity sensor.",
+  room_secondary: "A small line under the room. Activity is the room's Activity sensor.",
+};
+
+const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Apply what the form changed (next, against what it showed) to the user's config.
+function applyChange(config, shown, next) {
+  const out = { ...config };
+  Object.keys(next).forEach((key) => {
+    const was = shown[key];
+    const now = next[key];
+    if (JSON.stringify(was) === JSON.stringify(now)) return;
+    if (now === undefined) {
+      delete out[key];
+    } else if (isPlain(was) && isPlain(now)) {
+      const merged = applyChange(isPlain(config[key]) ? config[key] : {}, was, now);
+      if (Object.keys(merged).length) out[key] = merged;
+      else delete out[key];
+    } else {
+      out[key] = now;
+    }
+  });
+  return out;
+}
+
+class PersonPresenceCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config || {};
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._form) this._form.hass = hass;
+  }
+
+  _render() {
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.computeLabel = (schema) =>
+        EDITOR_LABELS[schema.name] || schema.name.replace(/_/g, " ").replace(/^\w/, (m) => m.toUpperCase());
+      this._form.computeHelper = (schema) => EDITOR_HELP[schema.name];
+      this._form.addEventListener("value-changed", (ev) => this._changed(ev));
+      this.appendChild(this._form);
+    }
+    this._shown = effectiveConfig(this._config);
+    this._form.hass = this._hass;
+    this._form.data = this._shown;
+    this._form.schema = buildSchema(this._shown);
+  }
+
+  _changed(ev) {
+    ev.stopPropagation();
+    const config = applyChange(this._config, this._shown, ev.detail.value);
+    if (JSON.stringify(config) === JSON.stringify(this._config)) return;
+    this._config = config;
+    this.dispatchEvent(
+      new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true })
+    );
+  }
+}
+
 if (!customElements.get("person-presence-card")) {
   customElements.define("person-presence-card", PersonPresenceCard);
+}
+if (!customElements.get("person-presence-card-editor")) {
+  customElements.define("person-presence-card-editor", PersonPresenceCardEditor);
 }
 
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "person-presence-card",
   name: "Person Presence Card",
-  description: "Shows where each person is: home or away, the room, and detection confidence.",
+  description: "Shows where each person is: home or away, the room, and its activity or detection confidence.",
 });

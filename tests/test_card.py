@@ -119,6 +119,64 @@ EVALUATE = """async()=>{
   out.went_away=[q(e,'.main').textContent,q(e,'.sub').textContent.startsWith('since ')];
   out.grid=e.getGridOptions(); out.size=e.getCardSize();
   out.stub=customElements.get('person-presence-card').getStubConfig({states:{'person.q':{}}});
+
+  // activities and secondary lines
+  const reg={'sensor.act_lr':{platform:'unifi_room_presence',translation_key:'room_activity',device_id:'d1',entity_id:'sensor.act_lr'},
+             'sensor.act_k':{platform:'unifi_room_presence',translation_key:'room_activity',device_id:'d2',entity_id:'sensor.act_k'},
+             'sensor.other':{platform:'x',translation_key:'room_activity',device_id:'d1',entity_id:'sensor.other'}};
+  const dev={d1:{name:'Living Room'},d2:{name:'Kitchen',name_by_user:'Cook Room'}};
+  const ast={...states,'sensor.ra':S('Living Room',{confidence:92,basis:'sensor'}),'sensor.act_lr':S('Watching TV'),'sensor.act_k':S('Cooking')};
+  const mka=(cfg,st=ast)=>{const e=document.createElement('person-presence-card');document.body.appendChild(e);e.setConfig({people,...cfg});e.hass={states:st,entities:reg,devices:dev,locale:{language:'en'}};return e};
+  const sec=(x,i=0)=>({name:qa(x,'.name-sub')[i].textContent,sub:qa(x,'.sub')[i].textContent,nameSubColor:qa(x,'.name-sub')[i].style.color});
+  out.sec_default=sec(mka({}));
+  out.sec_activity_room=sec(mka({room_secondary:'activity'}));
+  out.sec_activity_name=sec(mka({name_secondary:'activity'}));
+  out.sec_swap=sec(mka({name_secondary:'confidence',room_secondary:'activity'}));
+  out.sec_none=sec(mka({room_secondary:'none'}));
+  out.sec_old_show_false=sec(mka({confidence:{show:false}}));
+  out.sec_old_show_false_explicit=sec(mka({confidence:{show:false},room_secondary:'confidence'}));
+  out.sec_away_rows=(()=>{const x=mka({room_secondary:'activity',name_secondary:'activity'});return [1,2,3].map(i=>sec(x,i))})();
+  out.sec_unknown_activity=sec(mka({room_secondary:'activity'},{...ast,'sensor.act_lr':S('unknown')}));
+  out.sec_no_device=sec(mka({room_secondary:'activity'},{...ast,'sensor.ra':S('Basement',{confidence:90})}));
+  out.sec_device_name_by_user=(()=>{const x=mka({room_secondary:'activity',people:[{entity:'person.a',room:'sensor.ra'}]},{...ast,'sensor.ra':S('Cook Room',{confidence:90})});return sec(x).sub})();
+  out.sec_slug=(()=>{const x=mka({room_secondary:'activity',people:[{entity:'person.a',room:'sensor.ra'}]},{...ast,'sensor.ra':S('living_room')});return sec(x).sub})();
+  out.sec_override=(()=>{const x=mka({room_secondary:'activity',activity:{sensors:{'Basement':'sensor.custom'}},people:[{entity:'person.a',room:'sensor.ra'}]},{...ast,'sensor.ra':S('basement'),'sensor.custom':S('Lifting')});return sec(x).sub})();
+  out.sec_no_registry=(()=>{const x=document.createElement('person-presence-card');document.body.appendChild(x);x.setConfig({people,room_secondary:'activity'});x.hass={states:ast,locale:{language:'en'}};return sec(x).sub})();
+  out.sec_updates=(()=>{const x=mka({room_secondary:'activity'});const before=sec(x).sub;x.hass={states:{...ast,'sensor.act_lr':S('Reading')},entities:reg,devices:dev,locale:{language:'en'}};return [before,sec(x).sub]})();
+  out.sec_hide_name=getComputedStyle(qa(mka({show_name:false,name_secondary:'activity'}),'.name-sub')[0]).display;
+  out.sec_ignored_wrong_entity=sec(mka({room_secondary:'activity'},{...ast,'sensor.other':S('Nope')})).sub;
+  out.sec_bad=['name_secondary','room_secondary'].map(k=>{try{document.createElement('person-presence-card').setConfig({people:[{entity:'person.a'}],[k]:'x'});return 'no error'}catch(er){return 'error'}});
+
+  // editor
+  const Ed=customElements.get('person-presence-card-editor');
+  out.editor_registered=!!Ed&&typeof customElements.get('person-presence-card').getConfigElement==='function';
+  const HForm=class extends HTMLElement{};
+  if(!customElements.get('ha-form'))customElements.define('ha-form',HForm);
+  const mkEd=(cfg)=>{const ed=document.createElement('person-presence-card-editor');document.body.appendChild(ed);const got=[];ed.addEventListener('config-changed',v=>got.push(v.detail.config));ed.hass={};ed.setConfig(cfg);return {ed,form:ed.querySelector('ha-form'),got}};
+  const names=(sch)=>sch.flatMap(i=>i.schema?names(i.schema):[i.name]);
+  let m=mkEd({people:[{entity:'person.a'}]});
+  out.ed_defaults=[m.form.data.layout,m.form.data.show_name,m.form.data.show_room,m.form.data.name_secondary,m.form.data.room_secondary,m.form.data.ring,m.form.data.avatar_size,m.form.data.capitalize_room,m.form.data.sort,m.form.data.confidence.attribute,m.form.data.away.show_since,m.form.data.tap_action,m.form.data.hold_action];
+  m=mkEd({people:[{entity:'person.a'}],layout:'horizontal',confidence:{show:false}});
+  out.ed_horizontal=[m.form.data.show_name,m.form.data.show_room,m.form.data.room_secondary];
+  m=mkEd({people:[{entity:'person.a'}],show_name:false,ring:false});
+  out.ed_explicit=[m.form.data.show_name,m.form.data.ring];
+  out.ed_only_home_fields=[names(mkEd({people:[]}).form.schema).includes('hide_when_empty'),names(mkEd({people:[],only_home:true}).form.schema).includes('hide_when_empty')];
+  out.ed_secondary_fields=['name_secondary','room_secondary'].map(n=>names(mkEd({people:[]}).form.schema).includes(n));
+  m=mkEd({people:[{entity:'person.a'}]});
+  m.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...m.form.data,room_secondary:'activity'}}}));
+  out.ed_change_one=m.got.at(-1);
+  m.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...m.form.data,confidence:{...m.form.data.confidence,attribute:'conf'}}}}));
+  out.ed_change_nested=m.got.at(-1);
+  m.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...m.form.data,title:'Family'}}}));
+  out.ed_change_title=m.got.at(-1);
+  m.ed.setConfig(m.got.at(-1));
+  out.ed_form_refreshed=m.form.data.room_secondary;
+  const keepEd=mkEd({people:[{entity:'person.a'}],tap_action:{action:'navigate',navigation_path:'/x'}});
+  keepEd.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...keepEd.form.data,ring:false}}}));
+  out.ed_keeps_others=keepEd.got.at(-1);
+  const nochange=mkEd({people:[{entity:'person.a'}]});
+  nochange.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...nochange.form.data}}}));
+  out.ed_no_change=nochange.got.at(-1);
   out.registered=window.customCards.some(c=>c.type==='person-presence-card');
   return out;
 }"""
@@ -197,6 +255,36 @@ async def main():
     t("rows updated in place", [o["in_place"], o["after"]], [True, ["Kitchen", "70% · Habit"]])
     t("zone name change redraws", o["zone_change"], [2, "Office"])
     t("goes away", o["went_away"], ["Away", True])
+    t("default secondary lines", o["sec_default"], {"name": "", "sub": "92% · Sensor", "nameSubColor": ""})
+    t("activity under the room", o["sec_activity_room"]["sub"], "Watching TV")
+    t("activity under the name", [o["sec_activity_name"]["name"], o["sec_activity_name"]["sub"]], ["Watching TV", "92% · Sensor"])
+    t("confidence under the name, activity under the room", [o["sec_swap"]["name"], o["sec_swap"]["nameSubColor"], o["sec_swap"]["sub"]], ["92% · Sensor", "var(--success-color)", "Watching TV"])
+    t("room line can be none", o["sec_none"]["sub"], "")
+    t("confidence.show false still hides the default line", o["sec_old_show_false"]["sub"], "")
+    t("room_secondary wins over confidence.show", o["sec_old_show_false_explicit"]["sub"], "92% · Sensor")
+    t("away and zone rows keep since, no secondary under the name", [[r["name"], r["sub"].startswith("since ") or r["sub"]] for r in o["sec_away_rows"]], [["", True], ["", True], ["", ""]])
+    t("unknown activity shows nothing", o["sec_unknown_activity"]["sub"], "")
+    t("room without an Activity sensor shows nothing", o["sec_no_device"]["sub"], "")
+    t("device renamed by the user", o["sec_device_name_by_user"], "Cooking")
+    t("room name as a slug", o["sec_slug"], "Watching TV")
+    t("activity.sensors override", o["sec_override"], "Lifting")
+    t("no registry in hass", o["sec_no_registry"], "")
+    t("activity follows its sensor", o["sec_updates"], ["Watching TV", "Reading"])
+    t("show_name false hides the line under the name", o["sec_hide_name"], "none")
+    t("another platform's sensor is not used", o["sec_ignored_wrong_entity"], "Watching TV")
+    t("bad secondary values", o["sec_bad"], ["error", "error"])
+    t("editor registered", o["editor_registered"], True)
+    t("editor shows the defaults", o["ed_defaults"], ["vertical", True, True, "none", "confidence", True, 40, True, "config", "confidence", True, {"action": "more-info"}, {"action": "none"}])
+    t("editor defaults follow the layout and the old option", o["ed_horizontal"], [False, False, "none"])
+    t("editor shows explicit values", o["ed_explicit"], [False, False])
+    t("editor hides empty-card fields without only_home", o["ed_only_home_fields"], [False, True])
+    t("editor offers both secondary lines", o["ed_secondary_fields"], [True, True])
+    t("editor writes only the change", o["ed_change_one"], {"people": [{"entity": "person.a"}], "room_secondary": "activity"})
+    t("editor writes a nested change alone", o["ed_change_nested"], {"people": [{"entity": "person.a"}], "room_secondary": "activity", "confidence": {"attribute": "conf"}})
+    t("editor keeps earlier changes", o["ed_change_title"]["title"], "Family")
+    t("editor form shows the new value", o["ed_form_refreshed"], "activity")
+    t("editor keeps other settings", o["ed_keeps_others"], {"people": [{"entity": "person.a"}], "tap_action": {"action": "navigate", "navigation_path": "/x"}, "ring": False})
+    t("editor ignores an unchanged form", o["ed_no_change"], None)
     t("grid options", o["grid"], {"columns": 12, "min_columns": 4, "rows": 4, "min_rows": 4})
     t("stub", o["stub"], {"people": [{"entity": "person.q"}]})
     t("registered", o["registered"], True)
