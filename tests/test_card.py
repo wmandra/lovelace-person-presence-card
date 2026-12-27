@@ -64,6 +64,19 @@ EVALUATE = """async()=>{
     res.active_only=colorsOf({'--state-active-color':'rgb(7, 7, 7)'});
     names.forEach(n=>root.removeProperty(n));
     return res})();
+  out.height=(()=>{
+    const many=Array.from({length:12},(_,i)=>({entity:'person.m'+i}));
+    const mst={...states};many.forEach((m,i)=>{mst[m.entity]=S('home',{friendly_name:'M'+i})});
+    const mk2=(cfg)=>mk(cfg,mst);
+    const st=(h)=>{const x=mk2({people:many,title:'T',...(h===undefined?{}:{height:h})});const l=q(x,'.list'),c=q(x,'ha-card'),cs=getComputedStyle(l);
+      return {host:Math.round(x.getBoundingClientRect().height),card:Math.round(c.getBoundingClientRect().height),ov:cs.overflowY,ob:cs.overscrollBehaviorY,scrolls:l.scrollHeight>l.clientHeight,title:Math.round(q(x,'.title').getBoundingClientRect().height)>0,titleTop:Math.round(q(x,'.title').getBoundingClientRect().top-c.getBoundingClientRect().top)}};
+    const r={none:st(),px:st(200),str:st('200'),vh:null,calc:null};
+    r.vh=Math.round(mk2({people:many,height:'25vh'}).getBoundingClientRect().height)===Math.round(innerHeight*0.25);
+    r.calc=Math.round(mk2({people:many,height:'calc(100px + 50px)'}).getBoundingClientRect().height);
+    r.horizontal=(()=>{const x=mk2({people:many,layout:'horizontal',height:60});const l=q(x,'.list');return [Math.round(x.getBoundingClientRect().height),getComputedStyle(l).overflowY,l.scrollHeight>l.clientHeight]})();
+    r.bad=[0,-5,'abc','12 parsecs','20%%x',{}].map(v=>{try{document.createElement('person-presence-card').setConfig({people,height:v});return 'no error'}catch(er){return er.message.includes("'height'")?'error':er.message}});
+    r.unset_ok=['',null,undefined].map(v=>{try{document.createElement('person-presence-card').setConfig({people,height:v});return 'ok'}catch(er){return 'error'}});
+    return r})();
   out.sort_name=qa(mk({sort:'name'}),'.name').map(x=>x.textContent);
   out.sort_home=qa(mk({sort:'home_first',people:[people[1],people[0],people[2],people[3]]}),'.name').map(x=>x.textContent);
   out.title=q(mk({title:'Family'}),'.title').textContent;
@@ -238,6 +251,15 @@ async def main():
     t("people auto follows new people", o["auto_update"], [4, 5, 5])
     t("people auto with nobody", o["auto_none"], [0, "none"])
     t("custom colors", o["colors"], ["var(--red-color)", "#123456", "var(--blue-color)", True])
+    h = o["height"]
+    t("height: unset keeps the card as tall as its content, no inner scroll", [h["none"]["host"] > 300, h["none"]["ov"], h["none"]["scrolls"]], [True, "visible", False])
+    t("height: a number is pixels, the list scrolls inside", [h["px"]["host"], h["px"]["card"], h["px"]["ov"], h["px"]["ob"], h["px"]["scrolls"]], [200, 200, "auto", "contain", True])
+    t("height: the title stays in place", [h["px"]["title"], h["px"]["titleTop"]], [True, 8])
+    t("height: a numeric string is pixels", h["str"]["host"], 200)
+    t("height: CSS lengths", [h["vh"], h["calc"]], [True, 150])
+    t("height: horizontal layout scrolls too", h["horizontal"], [60, "auto", True])
+    t("height: bad values are errors", h["bad"], ["error"] * 6)
+    t("height: empty values mean unset", h["unset_ok"], ["ok"] * 3)
     t("sort name", o["sort_name"], ["Alex", "Bo", "Cy", "Di"])
     t("sort home_first", o["sort_home"], ["Alex", "Cy", "Bo", "Di"])
     t("title", o["title"], "Family")

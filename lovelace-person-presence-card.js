@@ -23,6 +23,7 @@
 //     labels: { not_home: Away }         # text per state, e.g. { work: At work }
 //   avatar: picture                      # picture | icon | none
 //   avatar_size: 40                      # px
+//   height: 344                          # fixed card height (px or a CSS length); the list scrolls inside
 //   ring: true                           # status ring around the avatar
 //   name_secondary: none                 # small line under the name: none | activity | confidence
 //   room_secondary: confidence           # small line under the room: none | activity | confidence
@@ -120,6 +121,20 @@ const SECONDARY = ["none", "activity", "confidence"];
 
 const UNKNOWN_STATES = ["unknown", "unavailable", "", "none"];
 
+// 'height' is a number (px) or a CSS length such as "30vh" or "calc(100dvh - 105px)".
+// Returns the CSS value, or null when the option is not set.
+function presenceHeight(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number" && value > 0) return `${value}px`;
+  if (typeof value === "string") {
+    const v = value.trim();
+    if (/^\d*\.?\d+$/.test(v) && Number(v) > 0) return `${v}px`;
+    if (/^\d*\.?\d+(px|rem|em|%|vh|vw|dvh|svh|lvh|vmin|vmax)$/.test(v) && parseFloat(v) > 0) return v;
+    if (/^calc\(.+\)$/.test(v)) return v;
+  }
+  throw new Error("person-presence-card: 'height' must be a number of pixels or a CSS length such as 344, \"30vh\" or \"calc(100dvh - 105px)\".");
+}
+
 class PersonPresenceCard extends HTMLElement {
   constructor() {
     super();
@@ -169,6 +184,7 @@ class PersonPresenceCard extends HTMLElement {
     if (config.avatar && !["picture", "icon", "none"].includes(config.avatar)) {
       throw new Error("person-presence-card: 'avatar' must be picture, icon or none.");
     }
+    presenceHeight(config.height);
 
     const confidence = {
       show: true,
@@ -287,14 +303,22 @@ class PersonPresenceCard extends HTMLElement {
     const c = this._config;
     const size = Number(c.avatar_size) > 0 ? Number(c.avatar_size) : 40;
     const gap = c.ring ? 3 : 0;
+    const fixed = presenceHeight(c.height);
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; min-width: 0; }
+        :host { display: block; min-width: 0; ${fixed ? `height: ${fixed};` : ""} }
         ha-card {
           box-sizing: border-box;
           height: 100%;
           padding: 8px 0;
           overflow: hidden;
+        }
+        ${
+          fixed
+            ? `ha-card { display: flex; flex-direction: column; }
+        .title, .empty { flex: none; }
+        .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }`
+            : ""
         }
         .title {
           padding: 8px 16px 4px;
@@ -938,6 +962,7 @@ function buildSchema(shown) {
           },
         },
         { name: "avatar_size", selector: { number: { min: 24, max: 96, mode: "box", unit_of_measurement: "px" } } },
+        { name: "height", selector: { number: { min: 40, max: 2000, mode: "box", unit_of_measurement: "px" } } },
         { name: "ring", selector: { boolean: {} } },
         { name: "capitalize_room", selector: { boolean: {} } },
         secondary("name_secondary"),
@@ -1003,10 +1028,12 @@ const EDITOR_LABELS = {
   more_info_entity: "More info opens",
   show_since: "Show since",
   avatar_size: "Avatar size",
+  height: "Height",
   basis_attribute: "Basis attribute",
 };
 
 const EDITOR_HELP = {
+  height: "Fixed card height. The list scrolls inside the card. Leave empty for as tall as the content (YAML also accepts a CSS length such as 30vh).",
   name_secondary: "A small line under the person's name. Activity is the room's Activity sensor.",
   room_secondary: "A small line under the room. Activity is the room's Activity sensor.",
 };
