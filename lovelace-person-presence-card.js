@@ -73,12 +73,17 @@ const DEFAULTS = {
   double_tap_action: { action: "none" },
 };
 
+/* The part of a zone's name Home Assistant uses in a theme variable: "My Office" is my_office. */
+function zoneSlug(state) {
+  return String(state).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
 const DEFAULT_COLORS = {
   ring: {
-    home: "var(--state-active-color, var(--success-color))",
-    away: "var(--disabled-text-color)",
-    zone: "var(--info-color, var(--primary-color))",
-    unknown: "var(--disabled-text-color)",
+    home: "var(--state-person-home-color, var(--state-active-color, var(--success-color)))",
+    away: "var(--state-person-not_home-color, var(--disabled-text-color))",
+    zone: "var(--state-person-zone-color, var(--info-color, var(--primary-color)))",
+    unknown: "var(--state-person-unknown-color, var(--disabled-text-color))",
   },
   confidence: {
     high: "var(--success-color)",
@@ -561,14 +566,22 @@ class PersonPresenceCard extends HTMLElement {
       result.main = c.away.labels.not_home;
     } else {
       result.kind = "zone";
+      result.zoneSlug = zoneSlug(state);
       result.main = c.away.labels[state] ?? this._zoneName(state);
     }
     return result;
   }
 
-  _ringColor(kind) {
+  /* The ring color of a row. Without a configured zone color, a zone can have its own theme color, the way Home
+     Assistant's person colors work: --state-person-<zone>-color (the zone's name in lower case, with _ between words). */
+  _ringColor(item) {
     const ring = this._config.colors.ring;
-    return this._color(kind === "home" ? ring.home : kind === "away" ? ring.away : kind === "zone" ? ring.zone : ring.unknown);
+    const kind = item.kind;
+    if (kind === "zone") {
+      const color = this._color(ring.zone);
+      return item.zoneSlug && ring.zone === DEFAULT_COLORS.ring.zone ? `var(--state-person-${item.zoneSlug}-color, ${color})` : color;
+    }
+    return this._color(kind === "home" ? ring.home : kind === "away" ? ring.away : ring.unknown);
   }
 
   _sorted(items) {
@@ -640,7 +653,7 @@ class PersonPresenceCard extends HTMLElement {
   _fillRow(row, item) {
     const c = this._config;
     row.className = `row ${item.kind}${this._actionFor(item.id, "tap").action === "none" ? " none" : ""}`;
-    row.style.setProperty("--ring", this._ringColor(item.kind));
+    row.style.setProperty("--ring", this._ringColor(item));
     row.setAttribute("aria-label", `${item.name}: ${item.main}${item.since ? ` since ${item.since}` : ""}`);
 
     const avatar = row.querySelector(".avatar");

@@ -138,16 +138,20 @@ such as `red`, which means `var(--red-color)`.
 
 | Option | Default |
 | --- | --- |
-| `colors.ring.home` | `var(--state-active-color, var(--success-color))` |
-| `colors.ring.away` | `var(--disabled-text-color)` |
-| `colors.ring.zone` | `var(--info-color, var(--primary-color))` |
-| `colors.ring.unknown` | `var(--disabled-text-color)` |
+| `colors.ring.home` | `var(--state-person-home-color, var(--state-active-color, var(--success-color)))` |
+| `colors.ring.away` | `var(--state-person-not_home-color, var(--disabled-text-color))` |
+| `colors.ring.zone` | `var(--state-person-zone-color, var(--info-color, var(--primary-color)))` |
+| `colors.ring.unknown` | `var(--state-person-unknown-color, var(--disabled-text-color))` |
 | `colors.confidence.high` | `var(--success-color)` |
 | `colors.confidence.medium` | `var(--warning-color)` |
 | `colors.confidence.low` | `var(--error-color)` |
 | `colors.name` | `var(--primary-text-color)` |
 | `colors.room` | `var(--primary-text-color)` |
 | `colors.secondary` | `var(--secondary-text-color)` (away text, "since" line) |
+
+The ring defaults follow Home Assistant's own person color variables, so one theme sets them everywhere. A color you set under `colors.ring` wins over the theme.
+
+A zone can also have its own color in the theme. When the person is in a zone and `colors.ring.zone` is not set, the ring uses `--state-person-<zone>-color` first, where `<zone>` is the zone's name in lower case with `_` between words (the zone "My Office" is `--state-person-my_office-color`). Other zones use `--state-person-zone-color`.
 
 ```yaml
 colors:

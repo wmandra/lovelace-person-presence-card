@@ -53,6 +53,17 @@ EVALUATE = """async()=>{
   out.auto_update=(()=>{const x=mk({people:'auto'}); const before=qa(x,'.row').length; x.hass={states:{...states,'person.e':S('home',{friendly_name:'Ed'})},locale:{language:'en'}}; return [before,qa(x,'.row').length,x.getCardSize()]})();
   out.auto_none=(()=>{const x=mk({people:'auto',only_home:true},{'light.x':S('on')});return [qa(x,'.row').length,x.style.display]})();
   out.colors=(()=>{const x=mk({colors:{ring:{home:'red',away:'#123456'},confidence:{high:'blue'},name:'green'}});const rr=qa(x,'.row');return [rr[0].style.getPropertyValue('--ring'),rr[1].style.getPropertyValue('--ring'),rr[0].querySelector('.sub').style.color,x.shadowRoot.querySelector('style').textContent.includes('var(--green-color)')]})();
+  out.ring_default=(()=>{const x=mk({});return qa(x,'.row').map(r=>r.style.getPropertyValue('--ring'))})();
+  out.ring_space_zone=(()=>{const x=mk({},{...states,'person.c':S('My Office',{friendly_name:'Cy'})});return qa(x,'.row')[2].style.getPropertyValue('--ring')})();
+  out.ring_zone_configured=(()=>{const x=mk({colors:{ring:{zone:'red'}}});return qa(x,'.row')[2].style.getPropertyValue('--ring')})();
+  out.ring_resolve=(()=>{const root=document.documentElement.style;const names=['--state-person-home-color','--state-person-not_home-color','--state-person-zone-color','--state-person-unknown-color','--state-person-work-color','--state-active-color'];const colorsOf=(vars)=>{names.forEach(n=>root.removeProperty(n));Object.entries(vars).forEach(([k,v])=>root.setProperty(k,v));const x=mk({});return qa(x,'.row').map(r=>{r.style.color='var(--ring)';const c=getComputedStyle(r).color;r.style.color='';return c})};
+    const res={};
+    res.theme=colorsOf({'--state-person-home-color':'rgb(1, 1, 1)','--state-person-not_home-color':'rgb(2, 2, 2)','--state-person-zone-color':'rgb(3, 3, 3)','--state-person-unknown-color':'rgb(4, 4, 4)'});
+    res.zone_named=colorsOf({'--state-person-zone-color':'rgb(3, 3, 3)','--state-person-work-color':'rgb(9, 9, 9)'});
+    res.home_over_active=colorsOf({'--state-person-home-color':'rgb(1, 1, 1)','--state-active-color':'rgb(7, 7, 7)'});
+    res.active_only=colorsOf({'--state-active-color':'rgb(7, 7, 7)'});
+    names.forEach(n=>root.removeProperty(n));
+    return res})();
   out.sort_name=qa(mk({sort:'name'}),'.name').map(x=>x.textContent);
   out.sort_home=qa(mk({sort:'home_first',people:[people[1],people[0],people[2],people[3]]}),'.name').map(x=>x.textContent);
   out.title=q(mk({title:'Family'}),'.title').textContent;
@@ -198,12 +209,20 @@ async def main():
         o = await page.evaluate(EVALUATE)
         await b.close()
 
-    ring_home = "var(--state-active-color, var(--success-color))"
+    ring_home = "var(--state-person-home-color, var(--state-active-color, var(--success-color)))"
     results = []
     t = lambda *a: results.append(check(*a))
     t("home row", o["home"], {"cls": "row home", "name": "Alex", "main": "Master Bedroom", "sub": "92% · Sensor", "subColor": "var(--success-color)", "ring": ring_home})
     t("away row", {k: o["away"][k] for k in ("cls", "main")} | {"since": o["away"]["sub"].startswith("since ")}, {"cls": "row away", "main": "Away", "since": True})
-    t("zone row", {k: o["zone"][k] for k in ("cls", "main", "ring")}, {"cls": "row zone", "main": "Work", "ring": "var(--info-color, var(--primary-color))"})
+    t("zone row", {k: o["zone"][k] for k in ("cls", "main", "ring")}, {"cls": "row zone", "main": "Work", "ring": "var(--state-person-work-color, var(--state-person-zone-color, var(--info-color, var(--primary-color))))"})
+    t("ring defaults follow HA's person colors", o["ring_default"], ["var(--state-person-home-color, var(--state-active-color, var(--success-color)))", "var(--state-person-not_home-color, var(--disabled-text-color))", "var(--state-person-work-color, var(--state-person-zone-color, var(--info-color, var(--primary-color))))", "var(--state-person-unknown-color, var(--disabled-text-color))"])
+    t("a zone name with spaces is a lower-case slug", o["ring_space_zone"].startswith("var(--state-person-my_office-color,"), True)
+    t("a configured zone color replaces the theme chain (no per-zone variable)", o["ring_zone_configured"], "var(--red-color)")
+    t("theme person colors set the four rings", o["ring_resolve"]["theme"][:2] + [o["ring_resolve"]["theme"][3]], ["rgb(1, 1, 1)", "rgb(2, 2, 2)", "rgb(4, 4, 4)"])
+    t("a zone uses the zone color", o["ring_resolve"]["theme"][2], "rgb(3, 3, 3)")
+    t("a named zone beats the zone color", o["ring_resolve"]["zone_named"][2], "rgb(9, 9, 9)")
+    t("home person color beats the global active color", o["ring_resolve"]["home_over_active"][0], "rgb(1, 1, 1)")
+    t("without a person color home uses the active color", o["ring_resolve"]["active_only"][0], "rgb(7, 7, 7)")
     t("unknown row", {k: o["unknown"][k] for k in ("cls", "main", "sub")}, {"cls": "row unknown", "main": "Unknown", "sub": ""})
     t("slug rooms capitalised, names kept", [o["home"]["main"]], ["Master Bedroom"])
     t("avatar picture", o["avatar_pic"], "/p/a.png")
