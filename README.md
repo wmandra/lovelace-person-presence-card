@@ -28,7 +28,7 @@ attributes. Its companion card for rooms is the
 - Colors accept CSS values or bare theme names (`red`, `primary`, `green`).
 - Follows the theme; no card_mod needed.
 - Card-level tap, hold and double-tap actions (more-info by default).
-- Visual editor support in the dashboard card editor; it shows the default of every option you have not set. The options are in collapsible groups: Content (with `room_attribute`), Behavior, Appearance, Confidence source (attributes, `basis_labels` and the confidence levels), Activity sensors, Colors, Away (with `away.labels`) and Interactions. The three maps (`basis_labels`, `away.labels`, `activity.sensors`) are edited as YAML inside the editor. Every option except the `people: auto` form can be edited there.
+- Visual editor support in the dashboard card editor; it shows the default of every option you have not set. The options are in collapsible groups: Content (with `room_attribute`), Behavior, Appearance, Confidence source (attributes, `basis_labels` and the confidence levels), Activity sensors, Colors, Away (with `away.labels`) and Interactions. The three maps (`basis_labels`, `away.labels`, `activity.sensors`) are edited as YAML inside the editor. Every option can be edited there, except the `people: auto` form and the older `confidence.show`.
 - Live preview in the card picker, listing every `person` entity.
 
 ## Installation
