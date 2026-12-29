@@ -28,7 +28,8 @@ attributes. Its companion card for rooms is the
 - Colors accept CSS values or bare theme names (`red`, `primary`, `green`).
 - Follows the theme; no card_mod needed.
 - Card-level tap, hold and double-tap actions (more-info by default).
-- Visual editor support in the dashboard card editor; it shows the default of every option you have not set.
+- Visual editor support in the dashboard card editor; it shows the default of every option you have not set. The options are in collapsible groups: Content, Behavior, Appearance, Confidence source, Colors, Away and Interactions.
+- Live preview in the card picker, listing every `person` entity.
 
 ## Installation
 

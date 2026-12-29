@@ -827,9 +827,10 @@ class PersonPresenceCard extends HTMLElement {
     return document.createElement("person-presence-card-editor");
   }
 
+  /* The card picker previews the card with every person entity. */
   static getStubConfig(hass) {
-    const person = hass ? Object.keys(hass.states).find((id) => id.startsWith("person.")) : undefined;
-    return { people: [{ entity: person || "person.example" }] };
+    const people = hass ? Object.keys(hass.states).filter((id) => id.startsWith("person.")).sort() : [];
+    return { people: (people.length ? people : ["person.example"]).map((entity) => ({ entity })) };
   }
 }
 
@@ -899,21 +900,26 @@ function buildSchema(shown) {
       },
     },
     {
-      type: "grid",
-      name: "",
+      type: "expandable",
+      name: "content",
+      title: "Content",
+      icon: "mdi:text",
+      flatten: true,
       schema: [
-        {
-          name: "layout",
-          selector: {
-            select: {
-              mode: "dropdown",
-              options: [
-                { value: "vertical", label: "Vertical (list)" },
-                { value: "horizontal", label: "Horizontal (row)" },
-              ],
-            },
-          },
-        },
+        { name: "show_name", selector: { boolean: {} } },
+        { name: "show_room", selector: { boolean: {} } },
+        secondary("name_secondary"),
+        secondary("room_secondary"),
+        { name: "capitalize_room", selector: { boolean: {} } },
+      ],
+    },
+    {
+      type: "expandable",
+      name: "behavior",
+      title: "Behavior",
+      icon: "mdi:tune-variant",
+      flatten: true,
+      schema: [
         { name: "only_home", selector: { boolean: {} } },
         ...(shown.only_home
           ? [
@@ -921,8 +927,6 @@ function buildSchema(shown) {
               { name: "empty_text", selector: { text: {} } },
             ]
           : []),
-        { name: "show_name", selector: { boolean: {} } },
-        { name: "show_room", selector: { boolean: {} } },
         {
           name: "sort",
           selector: {
@@ -936,6 +940,28 @@ function buildSchema(shown) {
             },
           },
         },
+      ],
+    },
+    {
+      type: "expandable",
+      name: "appearance",
+      title: "Appearance",
+      icon: "mdi:palette-outline",
+      flatten: true,
+      schema: [
+        {
+          name: "layout",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "vertical", label: "Vertical (list)" },
+                { value: "horizontal", label: "Horizontal (row)" },
+              ],
+            },
+          },
+        },
+        { name: "height", selector: { number: { min: 40, max: 2000, mode: "box", unit_of_measurement: "px" } } },
         {
           name: "avatar",
           selector: {
@@ -949,30 +975,15 @@ function buildSchema(shown) {
             },
           },
         },
-        {
-          name: "more_info_entity",
-          selector: {
-            select: {
-              mode: "dropdown",
-              options: [
-                { value: "person", label: "Person" },
-                { value: "room", label: "Room sensor" },
-              ],
-            },
-          },
-        },
         { name: "avatar_size", selector: { number: { min: 24, max: 96, mode: "box", unit_of_measurement: "px" } } },
-        { name: "height", selector: { number: { min: 40, max: 2000, mode: "box", unit_of_measurement: "px" } } },
         { name: "ring", selector: { boolean: {} } },
-        { name: "capitalize_room", selector: { boolean: {} } },
-        secondary("name_secondary"),
-        secondary("room_secondary"),
       ],
     },
     {
       type: "expandable",
       name: "confidence",
       title: "Confidence source",
+      icon: "mdi:percent-outline",
       schema: [
         { name: "attribute", selector: { text: {} } },
         { name: "basis_attribute", selector: { text: {} } },
@@ -982,6 +993,7 @@ function buildSchema(shown) {
       type: "expandable",
       name: "colors",
       title: "Colors",
+      icon: "mdi:palette",
       schema: [
         {
           type: "expandable",
@@ -1013,11 +1025,33 @@ function buildSchema(shown) {
       type: "expandable",
       name: "away",
       title: "Away",
+      icon: "mdi:home-export-outline",
       schema: [{ name: "show_since", selector: { boolean: {} } }],
     },
-    action("tap_action"),
-    action("hold_action"),
-    action("double_tap_action"),
+    {
+      type: "expandable",
+      name: "interactions",
+      title: "Interactions",
+      icon: "mdi:gesture-tap",
+      flatten: true,
+      schema: [
+        action("tap_action"),
+        action("hold_action"),
+        action("double_tap_action"),
+        {
+          name: "more_info_entity",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "person", label: "Person" },
+                { value: "room", label: "Room sensor" },
+              ],
+            },
+          },
+        },
+      ],
+    },
   ];
 }
 
@@ -1109,4 +1143,5 @@ window.customCards.push({
   type: "person-presence-card",
   name: "Person Presence Card",
   description: "Shows where each person is: home or away, the room, and its activity or detection confidence.",
+  preview: true,
 });

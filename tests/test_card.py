@@ -202,6 +202,12 @@ EVALUATE = """async()=>{
   nochange.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:{...nochange.form.data}}}));
   out.ed_no_change=nochange.got.at(-1);
   out.registered=window.customCards.some(c=>c.type==='person-presence-card');
+  out.preview=(window.customCards.find(c=>c.type==='person-presence-card')||{}).preview;
+  {const G=customElements.get('person-presence-card').getStubConfig;
+   out.stubs={all:G({states:{'person.zed':{},'light.x':{},'person.amy':{},'person.bob':{}}}),none:G({states:{'light.x':{}}}),nohass:G()};}
+  {const sch=mkEd({people:[]}).form.schema;
+   out.ed_groups=sch.filter(i=>i.type==='expandable').map(i=>[i.name,i.title,i.flatten===true,names(i.schema)]);
+   out.ed_top=sch.filter(i=>i.type!=='expandable').map(i=>i.name);}
   return out;
 }"""
 
@@ -329,6 +335,19 @@ async def main():
     t("grid options", o["grid"], {"columns": 12, "min_columns": 4, "rows": 4, "min_rows": 4})
     t("stub", o["stub"], {"people": [{"entity": "person.q"}]})
     t("registered", o["registered"], True)
+    t("preview enabled", o["preview"], True)
+    t("preview lists every person", o["stubs"]["all"], {"people": [{"entity": "person.amy"}, {"entity": "person.bob"}, {"entity": "person.zed"}]})
+    t("preview without people keeps the sample", [o["stubs"]["none"], o["stubs"]["nohass"]], [{"people": [{"entity": "person.example"}]}] * 2)
+    t("editor top fields", o["ed_top"], ["title", "people"])
+    t("editor groups", o["ed_groups"], [
+        ["content", "Content", True, ["show_name", "show_room", "name_secondary", "room_secondary", "capitalize_room"]],
+        ["behavior", "Behavior", True, ["only_home", "sort"]],
+        ["appearance", "Appearance", True, ["layout", "height", "avatar", "avatar_size", "ring"]],
+        ["confidence", "Confidence source", False, ["attribute", "basis_attribute"]],
+        ["colors", "Colors", False, ["home", "away", "zone", "unknown", "high", "medium", "low", "name", "room", "secondary"]],
+        ["away", "Away", False, ["show_since"]],
+        ["interactions", "Interactions", True, ["tap_action", "hold_action", "double_tap_action", "more_info_entity"]],
+    ])
     t("no page errors", errors, [])
     print("ALL PASS" if all(results) else "FAILURES")
     return 0 if all(results) else 1
