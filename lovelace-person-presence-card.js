@@ -858,7 +858,8 @@ function effectiveConfig(config) {
     ring: config.ring ?? DEFAULTS.ring,
     capitalize_room: config.capitalize_room ?? DEFAULTS.capitalize_room,
     more_info_entity: config.more_info_entity ?? DEFAULTS.more_info_entity,
-    confidence: { attribute: "confidence", basis_attribute: "basis", ...confidence },
+    room_attribute: config.room_attribute ?? "",
+    confidence: { attribute: "confidence", basis_attribute: "basis", ...confidence, thresholds: { high: 80, medium: 50, ...(confidence.thresholds || {}) } },
     away: { show_since: true, ...(config.away || {}) },
     tap_action: config.tap_action ?? DEFAULTS.tap_action,
     hold_action: config.hold_action ?? none,
@@ -911,6 +912,7 @@ function buildSchema(shown) {
         secondary("name_secondary"),
         secondary("room_secondary"),
         { name: "capitalize_room", selector: { boolean: {} } },
+        { name: "room_attribute", selector: { text: {} } },
       ],
     },
     {
@@ -987,7 +989,24 @@ function buildSchema(shown) {
       schema: [
         { name: "attribute", selector: { text: {} } },
         { name: "basis_attribute", selector: { text: {} } },
+        { name: "basis_labels", selector: { object: {} } },
+        {
+          type: "expandable",
+          name: "thresholds",
+          title: "Confidence levels",
+          schema: [
+            { name: "high", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } },
+            { name: "medium", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } },
+          ],
+        },
       ],
+    },
+    {
+      type: "expandable",
+      name: "activity",
+      title: "Activity sensors",
+      icon: "mdi:run",
+      schema: [{ name: "sensors", selector: { object: {} } }],
     },
     {
       type: "expandable",
@@ -1026,7 +1045,10 @@ function buildSchema(shown) {
       name: "away",
       title: "Away",
       icon: "mdi:home-export-outline",
-      schema: [{ name: "show_since", selector: { boolean: {} } }],
+      schema: [
+        { name: "show_since", selector: { boolean: {} } },
+        { name: "labels", selector: { object: {} } },
+      ],
     },
     {
       type: "expandable",
@@ -1064,13 +1086,26 @@ const EDITOR_LABELS = {
   avatar_size: "Avatar size",
   height: "Height",
   basis_attribute: "Basis attribute",
+  room_attribute: "Room attribute",
+  basis_labels: "Basis labels",
+  thresholds: "Confidence levels",
+  sensors: "Activity sensor of each room",
+  labels: "Labels",
 };
 
 const EDITOR_HELP = {
+  room_attribute: "Read the room from this attribute of the room sensor instead of its state. Leave empty to use the state.",
+  basis_labels: "YAML. Rename how the room was decided, for example sensor: Motion. Each replaces the built-in label.",
+  thresholds: "Confidence at or above High is high, at or above Medium is medium, anything below is low.",
+  sensors: "YAML. The Activity sensor of a room by room name, for example living room: sensor.living_room_activity.",
+  labels: "YAML. Text per person state, for example work: At work. The default is not_home: Away.",
   height: "Fixed card height. The list scrolls inside the card. Leave empty for as tall as the content (YAML also accepts a CSS length such as 30vh).",
   name_secondary: "A small line under the person's name. Activity is the room's Activity sensor.",
   room_secondary: "A small line under the room. Activity is the room's Activity sensor.",
 };
+
+// Maps the user edits as a whole (any keys): a change replaces the map, and an empty one removes it.
+const LEAF_MAPS = new Set(["labels", "sensors", "basis_labels"]);
 
 const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -1081,9 +1116,9 @@ function applyChange(config, shown, next) {
     const was = shown[key];
     const now = next[key];
     if (JSON.stringify(was) === JSON.stringify(now)) return;
-    if (now === undefined) {
+    if (now === undefined || (LEAF_MAPS.has(key) && isPlain(now) && !Object.keys(now).length)) {
       delete out[key];
-    } else if (isPlain(was) && isPlain(now)) {
+    } else if (isPlain(was) && isPlain(now) && !LEAF_MAPS.has(key)) {
       const merged = applyChange(isPlain(config[key]) ? config[key] : {}, was, now);
       if (Object.keys(merged).length) out[key] = merged;
       else delete out[key];

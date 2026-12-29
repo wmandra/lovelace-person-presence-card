@@ -205,6 +205,22 @@ EVALUATE = """async()=>{
   out.preview=(window.customCards.find(c=>c.type==='person-presence-card')||{}).preview;
   {const G=customElements.get('person-presence-card').getStubConfig;
    out.stubs={all:G({states:{'person.zed':{},'light.x':{},'person.amy':{},'person.bob':{}}}),none:G({states:{'light.x':{}}}),nohass:G()};}
+  {const fire=(mm,v)=>mm.form.dispatchEvent(new CustomEvent('value-changed',{detail:{value:v}}));
+   const last=(mm)=>mm.got[mm.got.length-1];
+   let q=mkEd({people:[{entity:'person.a'}]});
+   out.ed_thr_default=q.form.data.confidence.thresholds;
+   fire(q,{...q.form.data,confidence:{...q.form.data.confidence,thresholds:{high:90,medium:50}}});out.ed_thr=last(q);
+   q=mkEd({people:[{entity:'person.a'}]});
+   fire(q,{...q.form.data,room_attribute:'room'});out.ed_room_attr=last(q).room_attribute;
+   q=mkEd({people:[{entity:'person.a'}],away:{labels:{work:'At work'}},activity:{sensors:{'living room':'sensor.a'}},confidence:{basis_labels:{sensor:'Motion'}}});
+   out.ed_maps_shown=[q.form.data.away.labels,q.form.data.activity&&q.form.data.activity.sensors,q.form.data.confidence.basis_labels];
+   fire(q,{...q.form.data,away:{...q.form.data.away,labels:{work:'At the office',gym:'Gym'}}});out.ed_labels=last(q).away;
+   q=mkEd({people:[{entity:'person.a'}],away:{labels:{work:'At work',gym:'Gym'}}});
+   fire(q,{...q.form.data,away:{...q.form.data.away,labels:{work:'At work'}}});out.ed_label_removed=last(q).away;
+   q=mkEd({people:[{entity:'person.a'}],away:{labels:{work:'At work'}},activity:{sensors:{'living room':'sensor.a'}},confidence:{basis_labels:{sensor:'Motion'}}});
+   fire(q,{...q.form.data,away:{...q.form.data.away,labels:{}},activity:{sensors:{}},confidence:{...q.form.data.confidence,basis_labels:{}}});out.ed_cleared=last(q);
+   q=mkEd({people:[{entity:'person.a'}]});
+   fire(q,{...q.form.data,activity:{sensors:{den:'sensor.d'}}});out.ed_sensors_set=last(q).activity;}
   {const sch=mkEd({people:[]}).form.schema;
    out.ed_groups=sch.filter(i=>i.type==='expandable').map(i=>[i.name,i.title,i.flatten===true,names(i.schema)]);
    out.ed_top=sch.filter(i=>i.type!=='expandable').map(i=>i.name);}
@@ -338,14 +354,23 @@ async def main():
     t("preview enabled", o["preview"], True)
     t("preview lists every person", o["stubs"]["all"], {"people": [{"entity": "person.amy"}, {"entity": "person.bob"}, {"entity": "person.zed"}]})
     t("preview without people keeps the sample", [o["stubs"]["none"], o["stubs"]["nohass"]], [{"people": [{"entity": "person.example"}]}] * 2)
+    t("editor shows the default confidence levels", o["ed_thr_default"], {"high": 80, "medium": 50})
+    t("editor writes a changed level alone", o["ed_thr"]["confidence"], {"thresholds": {"high": 90}})
+    t("editor writes the room attribute", o["ed_room_attr"], "room")
+    t("editor shows the maps that are set", o["ed_maps_shown"], [{"work": "At work"}, {"living room": "sensor.a"}, {"sensor": "Motion"}])
+    t("editor replaces a whole map", o["ed_labels"]["labels"], {"work": "At the office", "gym": "Gym"})
+    t("editor drops a key removed from a map", o["ed_label_removed"], {"labels": {"work": "At work"}})
+    t("editor removes emptied maps", [o["ed_cleared"].get("away"), o["ed_cleared"].get("activity"), o["ed_cleared"].get("confidence")], [None, None, None])
+    t("editor writes a new activity map", o["ed_sensors_set"], {"sensors": {"den": "sensor.d"}})
     t("editor top fields", o["ed_top"], ["title", "people"])
     t("editor groups", o["ed_groups"], [
-        ["content", "Content", True, ["show_name", "show_room", "name_secondary", "room_secondary", "capitalize_room"]],
+        ["content", "Content", True, ["show_name", "show_room", "name_secondary", "room_secondary", "capitalize_room", "room_attribute"]],
         ["behavior", "Behavior", True, ["only_home", "sort"]],
         ["appearance", "Appearance", True, ["layout", "height", "avatar", "avatar_size", "ring"]],
-        ["confidence", "Confidence source", False, ["attribute", "basis_attribute"]],
+        ["confidence", "Confidence source", False, ["attribute", "basis_attribute", "basis_labels", "high", "medium"]],
+        ["activity", "Activity sensors", False, ["sensors"]],
         ["colors", "Colors", False, ["home", "away", "zone", "unknown", "high", "medium", "low", "name", "room", "secondary"]],
-        ["away", "Away", False, ["show_since"]],
+        ["away", "Away", False, ["show_since", "labels"]],
         ["interactions", "Interactions", True, ["tap_action", "hold_action", "double_tap_action", "more_info_entity"]],
     ])
     t("no page errors", errors, [])
